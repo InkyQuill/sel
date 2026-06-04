@@ -18,10 +18,6 @@ pub enum SelError {
     #[error("Cannot mix positional (L:C) and non-positional selectors")]
     MixedSelectors,
 
-    /// Char context option used without positional selector or -e.
-    #[error("Option -n requires positional selector (L:C) or -e flag")]
-    CharContextWithoutPosition,
-
     /// Invalid regular expression.
     #[error("Invalid regex: {0}")]
     InvalidRegex(String),

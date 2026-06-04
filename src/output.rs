@@ -54,7 +54,7 @@ impl<W: Write> OutputFormatter<W> {
         self.write_line(line_no, content)
     }
 
-    /// Write a fragment with character context and pointer.
+    /// Write a fragment with a character window and pointer.
     pub fn write_fragment(
         &mut self,
         line_no: usize,
@@ -123,7 +123,7 @@ impl<W: Write> OutputFormatter<W> {
         }
     }
 
-    /// Write a fragment with character context and highlighted match.
+    /// Write a fragment with a character window and highlighted match.
     pub fn write_fragment_with_match(
         &mut self,
         line_no: usize,
@@ -227,7 +227,7 @@ impl<W: Write> OutputFormatter<W> {
     }
 }
 
-/// A fragment of a line with character context.
+/// A fragment of a line with an embedded character window.
 #[derive(Debug, Clone)]
 pub struct Fragment {
     pub line_number: usize,
@@ -237,19 +237,18 @@ pub struct Fragment {
 }
 
 impl Fragment {
-    /// Create a new fragment from a line and position with character context.
-    pub fn new(line: &str, column: usize, context: usize) -> Self {
+    /// Create a new fragment from a line and position with a total character window.
+    pub fn new_window(line: &str, column: usize, total_window: usize) -> Self {
         let line_bytes = line.as_bytes();
         let line_len = line_bytes.len();
 
-        // Column is 1-indexed, convert to 0-indexed
-        // Clamp to line length to handle positions beyond end of line
+        // Column is 1-indexed; clamp to the final byte for positions beyond EOL.
         let col_idx = column.saturating_sub(1).min(line_len.saturating_sub(1));
 
-        // Calculate fragment bounds
-        // Ensure start is within bounds
-        let start = col_idx.saturating_sub(context).min(line_len);
-        let end = line_len.min(col_idx + context + 1);
+        let before = total_window.saturating_sub(1) / 2;
+        let after = total_window.saturating_sub(1).saturating_sub(before);
+        let start = col_idx.saturating_sub(before).min(line_len);
+        let end = line_len.min(col_idx.saturating_add(after).saturating_add(1));
 
         // Extract fragment (assuming valid UTF-8 for simplicity)
         let content = if start < end {
@@ -262,7 +261,7 @@ impl Fragment {
             line_number: 0, // Will be set by caller
             content,
             start_column: start + 1, // Convert back to 1-indexed
-            target_column: column,
+            target_column: col_idx + 1,
         }
     }
 
@@ -290,41 +289,41 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_fragment_middle() {
-        let line = "This is a test line with some content";
-        let frag = Fragment::new(line, 11, 5); // Position 11 (the 'a' in 'a test')
-        assert!(frag.content.contains("a test"));
+    fn test_fragment_total_window_middle() {
+        let line = "abcdefghi";
+        let frag = Fragment::new_window(line, 5, 5);
+        assert_eq!(frag.content, "cdefg");
+        assert_eq!(frag.pointer_offset(), 2);
     }
 
     #[test]
-    fn test_fragment_start() {
-        let line = "This is a test line";
-        let frag = Fragment::new(line, 1, 5);
-        assert_eq!(frag.start_column, 1);
-        assert!(frag.content.starts_with("This"));
+    fn test_fragment_total_window_even_size() {
+        let line = "abcdefghi";
+        let frag = Fragment::new_window(line, 5, 4);
+        assert_eq!(frag.content, "defg");
+        assert_eq!(frag.pointer_offset(), 1);
     }
 
     #[test]
-    fn test_fragment_end() {
-        let line = "This is a test line";
-        let frag = Fragment::new(line, 100, 5); // Beyond end
-        // Should show the end of the line with context
-        assert!(frag.content.ends_with("line"));
-        assert!(frag.content.len() <= line.len());
+    fn test_fragment_total_window_clamps_start() {
+        let line = "abcdefghi";
+        let frag = Fragment::new_window(line, 1, 5);
+        assert_eq!(frag.content, "abc");
+        assert_eq!(frag.pointer_offset(), 0);
     }
 
     #[test]
-    fn test_fragment_pointer_offset() {
+    fn test_fragment_window_end() {
         let line = "This is a test line";
-        let frag = Fragment::new(line, 11, 5);
-        // Position 11 is within the fragment
-        assert_eq!(frag.pointer_offset(), 11 - frag.start_column);
+        let frag = Fragment::new_window(line, 100, 5);
+        assert_eq!(frag.content, "ine");
+        assert_eq!(frag.pointer_offset(), 2);
     }
 
     #[test]
     fn test_fragment_short_line() {
         let line = "abc";
-        let frag = Fragment::new(line, 2, 10);
+        let frag = Fragment::new_window(line, 2, 10);
         assert_eq!(frag.content, "abc");
     }
 

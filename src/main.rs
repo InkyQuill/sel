@@ -113,12 +113,7 @@ fn process_selector<R: std::io::Read, W: std::io::Write>(
             }
         }
         Selector::Positions(positions) => {
-            if cli.line_context.is_some() {
-                process_positions_with_context(reader, formatter, positions, cli)?;
-            } else {
-                // For positions without context, just output the full lines
-                process_positions_simple(reader, formatter, positions)?;
-            }
+            process_positions_with_context(reader, formatter, positions, cli)?;
         }
     }
 
@@ -136,15 +131,11 @@ fn process_regex<R: std::io::Read, W: std::io::Write>(
 
     let regex = Regex::new(pattern).map_err(|e| sel::SelError::InvalidRegex(e.to_string()))?;
 
-    // Check if we need line context
-    let use_line_context = cli.line_context.is_some();
     let line_context = cli.line_context.unwrap_or(0);
 
-    if use_line_context {
-        // Process with line context
+    if cli.line_context.is_some() {
         process_regex_line_context(reader, formatter, &regex, line_context, cli)?;
     } else {
-        // Simple processing with match highlighting
         process_regex_simple(reader, formatter, &regex, cli)?;
     }
 
@@ -339,27 +330,7 @@ fn process_with_context<R: std::io::Read, W: std::io::Write>(
     Ok(())
 }
 
-/// Process positions (simple - just output the lines).
-fn process_positions_simple<R: std::io::Read, W: std::io::Write>(
-    reader: &mut sel::reader::LineReader<R>,
-    formatter: &mut sel::output::OutputFormatter<W>,
-    positions: &[sel::selector::Position],
-) -> sel::Result<()> {
-    use std::collections::BTreeSet;
-
-    // Build a set of target lines for O(log n) lookup
-    let target_lines: BTreeSet<usize> = positions.iter().map(|p| p.line).collect();
-
-    while let Some((line_no, line)) = reader.read_line()? {
-        if target_lines.contains(&line_no) {
-            formatter.write_line(line_no, &line)?;
-        }
-    }
-
-    Ok(())
-}
-
-/// Process positions with character context and/or line context.
+/// Process positions with embedded character windows and/or line context.
 fn process_positions_with_context<R: std::io::Read, W: std::io::Write>(
     reader: &mut sel::reader::LineReader<R>,
     formatter: &mut sel::output::OutputFormatter<W>,
@@ -369,7 +340,7 @@ fn process_positions_with_context<R: std::io::Read, W: std::io::Write>(
     use sel::reader::{ContextBuffer, ContextRange, merge_context_ranges};
     use std::collections::{BTreeMap, BTreeSet};
 
-    let char_context = 0;
+    let use_line_context = cli.line_context.is_some();
     let line_context = cli.line_context.unwrap_or(0);
 
     // Build a map from line number to positions for O(log n) lookup
@@ -423,25 +394,17 @@ fn process_positions_with_context<R: std::io::Read, W: std::io::Write>(
                     in_context_range = true;
                 }
 
-                // Check if this line is a target
                 let is_target = target_lines.contains(&line_no);
 
                 if is_target {
-                    if char_context > 0 {
-                        // Show as fragments for each position
-                        if let Some(pos_list) = positions_by_line.get(&line_no) {
-                            for pos in pos_list {
-                                let fragment =
-                                    sel::output::Fragment::new(&line, pos.column, char_context);
-                                formatter.write_fragment(
-                                    line_no,
-                                    &fragment.content,
-                                    fragment.pointer_offset(),
-                                )?;
-                            }
-                        }
-                    } else {
-                        formatter.write_target_line(line_no, &line)?;
+                    if let Some(pos_list) = positions_by_line.get(&line_no) {
+                        write_position_targets(
+                            formatter,
+                            line_no,
+                            &line,
+                            pos_list,
+                            use_line_context,
+                        )?;
                     }
                 } else {
                     formatter.write_context_line(line_no, &line)?;
@@ -453,23 +416,38 @@ fn process_positions_with_context<R: std::io::Read, W: std::io::Write>(
             }
         }
     } else {
-        // No line context - just show target lines with char context
+        // No surrounding line context; output embedded windows or bare target lines.
         while let Some((line_no, line)) = reader.read_line()? {
             if let Some(pos_list) = positions_by_line.get(&line_no) {
-                if char_context > 0 {
-                    // Create fragment for each position on this line
-                    for pos in pos_list {
-                        let fragment = sel::output::Fragment::new(&line, pos.column, char_context);
-                        formatter.write_fragment(
-                            line_no,
-                            &fragment.content,
-                            fragment.pointer_offset(),
-                        )?;
-                    }
-                } else {
-                    formatter.write_target_line(line_no, &line)?;
-                }
+                write_position_targets(formatter, line_no, &line, pos_list, use_line_context)?;
             }
+        }
+    }
+
+    Ok(())
+}
+
+fn write_position_targets<W: std::io::Write>(
+    formatter: &mut sel::output::OutputFormatter<W>,
+    line_no: usize,
+    line: &str,
+    positions: &[&sel::selector::Position],
+    use_line_context: bool,
+) -> sel::Result<()> {
+    let has_bare_position = positions.iter().any(|pos| pos.char_window.is_none());
+
+    if has_bare_position {
+        if use_line_context {
+            formatter.write_target_line(line_no, line)?;
+        } else {
+            formatter.write_line(line_no, line)?;
+        }
+    }
+
+    for pos in positions {
+        if let Some(window) = pos.char_window {
+            let fragment = sel::output::Fragment::new_window(line, pos.column, window);
+            formatter.write_fragment(line_no, &fragment.content, fragment.pointer_offset())?;
         }
     }
 

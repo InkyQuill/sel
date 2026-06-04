@@ -275,7 +275,7 @@ fn test_multi_file_with_context() {
     let file2 = create_test_file(&["before", "TARGET2", "after"]);
 
     let output = run_sel(&[
-        "-c",
+        "-L",
         "1",
         "2",
         file1.path().to_str().unwrap(),
@@ -308,6 +308,8 @@ fn test_multi_file_positional_selector() {
     let file2 = create_test_file(&["position test in file2"]);
 
     let output = run_sel(&[
+        "-L",
+        "0",
         "1:1",
         file1.path().to_str().unwrap(),
         file2.path().to_str().unwrap(),
