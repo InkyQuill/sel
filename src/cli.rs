@@ -14,11 +14,14 @@ use std::path::PathBuf;
     long_about = "Extract fragments from text files by line numbers, ranges, positions (line:column), or regex patterns.
 
 EXAMPLES:
-    sel 30-35 file.txt           Output lines 30-35
-    sel 10,15-20,22 file.txt     Output lines 10, 15-20, and 22
-    sel -L 3 42 file.txt         Show line 42 with 3 lines of context
-    sel -e ERROR log.txt         Search for 'ERROR' pattern
-    sel file.txt                 Output entire file with line numbers (like cat -n)"
+    sel 30-35 file.txt             Output lines 30-35
+    sel 10,15-20,22 file.txt       Output lines 10, 15-20, and 22
+    sel -L 3 42 file.txt           Show line 42 with 3 lines of context
+    sel 23:260+100 file.txt        Show a 100-character window around line 23, column 260
+    sel -L 2 23:260 file.txt       Show a positional line with surrounding lines
+    sel -e ERROR log.txt           Search for 'ERROR' pattern
+    sel -L 2 -e MARKER source.rs   Search with line context
+    sel file.txt                   Output entire file with line numbers"
 )]
 pub struct Cli {
     /// Show N lines of context before and after matches

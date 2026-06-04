@@ -6,9 +6,11 @@ Compact CLI utility for extracting fragments from text files by line numbers, ra
 
 - Extract by line numbers: `sel 30-35 file.txt`
 - Extract by ranges and lists: `sel 1,5,10-15,20 file.txt`
-- Extract by positions with character context: `sel -n 10 23:260 file.txt`
+- Extract by positions with character windows: `sel 23:260+100 file.txt`
+- Line context: `sel -L 3 42 file.txt`
 - Regex search: `sel -e ERROR log.txt`
-- Line context: `sel -c 3 42 file.txt`
+- Regex search with line context: `sel -L 2 -e ERROR log.txt`
+- Whole-file reads: `sel file.txt`
 - Streaming: works with very large files without loading into memory
 - Color output: `sel --color=always -e ERROR log.txt`
 
@@ -22,21 +24,21 @@ sel 30-35 file.txt
 sel 10,15-20,22 file.txt
 
 # Show line 42 with 3 lines of context
-sel -c 3 42 file.txt
+sel -L 3 42 file.txt
 
-# Show position line 23, column 260 with 10 chars of context
-sel -n 10 23:260 file.txt
+# Show a 100-character window around line 23, column 260
+sel 23:260+100 file.txt
 
-# Context + char context
-sel -c 2 -n 5 15:30 file.txt
+# Show a positional line with surrounding lines
+sel -L 2 23:260 file.txt
 
 # Search for ERROR pattern
 sel -e ERROR log.txt
 
-# Search with context
-sel -c 2 -e TODO source.rs
+# Search with line context
+sel -L 2 -e MARKER source.rs
 
-# Output entire file with line numbers (like cat -n)
+# Output entire file with line numbers
 sel file.txt
 ```
 
@@ -49,15 +51,15 @@ cargo install sel
 ## Usage
 
 ```
-sel [OPTIONS] <selector> <file>
+sel [OPTIONS] [selector] <file>
 sel [OPTIONS] -e <pattern> <file>...
 
 Arguments:
-  <selector>  Line number, range (M-N), list (N,M-N,P), position (L:C), or omit for all lines
+  [selector]  Optional line number, range (M-N), list (N,M-N,P), position (L:C), or
+              position with character window (L:C+W). Omit it to read the whole file.
 
 Options:
-  -c, --context <N>          Show N lines of context before and after matches
-  -n, --char-context <N>     Show N characters of context around position
+  -L, --line-context <N>      Show N lines of context before and after matches
   -l, --no-line-numbers      Don't output line numbers
   -e, --regex <PATTERN>      Regular expression pattern
   -H, --with-filename        Always print filename prefix
