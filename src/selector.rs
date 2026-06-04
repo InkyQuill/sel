@@ -157,6 +157,13 @@ impl Selector {
     pub fn is_positional(&self) -> bool {
         matches!(self, Selector::Positions(_))
     }
+
+    pub fn max_requested_line(&self) -> Option<usize> {
+        match self {
+            Selector::All | Selector::Positions(_) => None,
+            Selector::LineNumbers(specs) => specs.iter().map(LineSpec::end).max(),
+        }
+    }
 }
 
 /// A line specification: either a single line or a range.
@@ -229,6 +236,13 @@ impl LineSpec {
         match self {
             LineSpec::Single(n) => *n,
             LineSpec::Range(start, _) => *start,
+        }
+    }
+
+    pub fn end(&self) -> usize {
+        match self {
+            LineSpec::Single(n) => *n,
+            LineSpec::Range(_, end) => *end,
         }
     }
 }

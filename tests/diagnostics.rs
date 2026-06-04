@@ -103,3 +103,39 @@ fn eof_notice_for_range_beyond_file_keeps_stdout() {
     assert!(stderr.contains("has 3 lines"), "{stderr}");
     assert!(stderr.contains(&format!("sel {path}")), "{stderr}");
 }
+
+#[test]
+fn eof_notice_for_single_line_beyond_file_keeps_stdout_empty() {
+    let file = create_test_file(&["one", "two", "three"]);
+    let path = file.path().to_str().unwrap();
+    let (stdout, stderr, code) = run_sel(&["10", path]);
+
+    assert_eq!(code, 0);
+    assert!(stdout.is_empty());
+    assert!(stderr.contains("Notice:"), "{stderr}");
+    assert!(stderr.contains("10"), "{stderr}");
+    assert!(stderr.contains("has 3 lines"), "{stderr}");
+    assert!(stderr.contains(&format!("sel {path}")), "{stderr}");
+}
+
+#[test]
+fn regex_mode_does_not_emit_eof_notice() {
+    let file = create_test_file(&["one", "two", "three"]);
+    let path = file.path().to_str().unwrap();
+    let (stdout, stderr, code) = run_sel(&["-L", "200", "-e", "missing", path]);
+
+    assert_eq!(code, 0);
+    assert!(stdout.is_empty());
+    assert!(!stderr.contains("Notice:"), "{stderr}");
+}
+
+#[test]
+fn positional_selector_does_not_emit_eof_notice() {
+    let file = create_test_file(&["one", "two", "three"]);
+    let path = file.path().to_str().unwrap();
+    let (stdout, stderr, code) = run_sel(&["10:1+5", path]);
+
+    assert_eq!(code, 0);
+    assert!(stdout.is_empty());
+    assert!(!stderr.contains("Notice:"), "{stderr}");
+}

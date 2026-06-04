@@ -35,11 +35,16 @@ fn run(cli: Cli) -> sel::Result<()> {
 
     // Parse selector if provided (not in regex mode)
     let allow_bare_position = cli.line_context.is_some();
+    let selector_text = if cli.regex.is_some() {
+        None
+    } else {
+        cli.get_selector()
+    };
     let selector = if cli.regex.is_some() {
         sel::selector::Selector::All
     } else {
-        match cli.get_selector() {
-            Some(s) => Selector::parse(&s, allow_bare_position)?,
+        match &selector_text {
+            Some(s) => Selector::parse(s, allow_bare_position)?,
             None => Selector::All,
         }
     };
@@ -79,6 +84,20 @@ fn run(cli: Cli) -> sel::Result<()> {
         }
 
         formatter.flush()?;
+
+        if let Some(selector_text) = &selector_text
+            && let Some(max_requested_line) = selector.max_requested_line()
+        {
+            let last_line = reader.current_line();
+            if max_requested_line > last_line {
+                let line_label = if last_line == 1 { "line" } else { "lines" };
+                eprintln!(
+                    "Notice: selector {selector_text} extends past the end of {}, which has {last_line} {line_label}. If you just need to read a whole file, omit the selector: sel {}",
+                    file_path.display(),
+                    file_path.display()
+                );
+            }
+        }
     }
 
     Ok(())
