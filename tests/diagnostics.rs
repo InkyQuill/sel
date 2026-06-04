@@ -68,23 +68,25 @@ fn selector_after_file_fails_before_printing_file() {
 
     assert_ne!(code, 0);
     assert!(stdout.is_empty(), "must fail before reading {path}");
-    assert!(stderr.contains("selector '2-3' appears after file path"), "{stderr}");
+    assert!(
+        stderr.contains("selector '2-3' appears after file path"),
+        "{stderr}"
+    );
     assert!(stderr.contains(&format!("sel 2-3 {path}")), "{stderr}");
 }
 
 #[test]
 fn regex_rejects_selector_shaped_argument() {
     let file = create_test_file(&["ERROR here"]);
-    let (stdout, stderr, code) = run_sel(&[
-        "-e",
-        "ERROR",
-        "20:32+100",
-        file.path().to_str().unwrap(),
-    ]);
+    let (stdout, stderr, code) =
+        run_sel(&["-e", "ERROR", "20:32+100", file.path().to_str().unwrap()]);
 
     assert_ne!(code, 0);
     assert!(stdout.is_empty());
-    assert!(stderr.contains("regex mode uses line context only"), "{stderr}");
+    assert!(
+        stderr.contains("regex mode uses line context only"),
+        "{stderr}"
+    );
     assert!(stderr.contains("-L N -e PATTERN"), "{stderr}");
 }
 
