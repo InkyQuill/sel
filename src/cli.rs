@@ -16,21 +16,26 @@ use std::path::PathBuf;
 EXAMPLES:
     sel 30-35 file.txt           Output lines 30-35
     sel 10,15-20,22 file.txt     Output lines 10, 15-20, and 22
-    sel -c 3 42 file.txt         Show line 42 with 3 lines of context
-    sel -n 10 23:260 file.txt    Show position line 23, column 260 with char context
+    sel -L 3 42 file.txt         Show line 42 with 3 lines of context
     sel -e ERROR log.txt         Search for 'ERROR' pattern
     sel file.txt                 Output entire file with line numbers (like cat -n)"
 )]
 pub struct Cli {
     /// Show N lines of context before and after matches
-    #[arg(short = 'c', long = "context", value_name = "N")]
-    pub context: Option<usize>,
+    #[arg(short = 'L', long = "line-context", value_name = "N")]
+    pub line_context: Option<usize>,
 
-    /// Show N characters of context around position
-    ///
-    /// Only works with positional selectors (L:C) or with -e.
-    #[arg(short = 'n', long = "char-context", value_name = "N")]
-    pub char_context: Option<usize>,
+    /// Diagnostic-only legacy flag. Do not use for behavior.
+    #[arg(short = 'c', value_name = "N", hide = true)]
+    pub legacy_c: Option<String>,
+
+    /// Diagnostic-only sed-shaped flag. Do not use for behavior.
+    #[arg(short = 'n', hide = true, action = clap::ArgAction::SetTrue)]
+    pub legacy_n: bool,
+
+    /// Diagnostic-only removed flag. Do not use for behavior.
+    #[arg(long = "char-context", value_name = "N", hide = true)]
+    pub legacy_char_context: Option<String>,
 
     /// Don't output line numbers
     ///
@@ -64,34 +69,22 @@ pub struct Cli {
     /// - A filename otherwise
     ///
     /// When using -e, all positional arguments are treated as files.
-    #[arg(value_name = "SELECTOR_OR_FILE", required = true)]
+    #[arg(value_name = "SELECTOR_OR_FILE")]
     pub args: Vec<String>,
 }
 
 impl Cli {
     /// Get the selector from arguments (only valid when not using -e).
     pub fn get_selector(&self) -> Option<String> {
-        if self.regex.is_some() {
+        if self.regex.is_some() || self.args.is_empty() {
             return None;
         }
 
-        if self.args.is_empty() {
-            return None;
-        }
-
-        // Check if first arg looks like a selector
-        let first = &self.args[0];
-
-        // A selector is:
-        // - A single number (e.g., "42")
-        // - A range (e.g., "10-20")
-        // - A comma-separated list (e.g., "1,5,10-15")
-        // - A position (e.g., "23:260")
-        // - Contains only digits, commas, colons, and hyphens
-        if self.looks_like_selector(first) {
-            Some(first.clone())
-        } else {
-            None
+        match Self::classify_arg(&self.args[0]) {
+            ArgShape::LineSelector | ArgShape::BarePosition | ArgShape::WindowedPosition => {
+                Some(self.args[0].clone())
+            }
+            ArgShape::NotSelector => None,
         }
     }
 
@@ -101,86 +94,155 @@ impl Cli {
             return Vec::new();
         }
 
-        // If using regex mode, all args are files
         if self.regex.is_some() {
             return self.args.iter().map(PathBuf::from).collect();
         }
 
-        // If first arg is a selector, skip it
-        let start = if self.looks_like_selector(&self.args[0]) {
-            1
-        } else {
-            0
-        };
+        let start = if self.get_selector().is_some() { 1 } else { 0 };
 
         self.args[start..].iter().map(PathBuf::from).collect()
     }
 
-    /// Check if a string looks like a selector.
-    fn looks_like_selector(&self, s: &str) -> bool {
-        // Empty string is not a selector
+    /// Classify an argument by whether it has a selector-like shape.
+    pub fn classify_arg(s: &str) -> ArgShape {
         if s.is_empty() {
-            return false;
+            return ArgShape::NotSelector;
         }
 
-        // Check if it's a valid selector pattern
-        // Contains only: digits, commas, colons, hyphens
-        // And at least one digit
-        let has_digit = s.chars().any(|c| c.is_ascii_digit());
-        if !has_digit {
-            return false;
+        if Self::is_line_selector_shape(s) {
+            return ArgShape::LineSelector;
         }
 
-        // Check for invalid characters
-        let valid_chars = s
-            .chars()
-            .all(|c| c.is_ascii_digit() || c == ',' || c == ':' || c == '-');
-
-        if !valid_chars {
-            return false;
+        if Self::is_windowed_position_shape(s) {
+            return ArgShape::WindowedPosition;
         }
 
-        // Additional validation: colons must be between numbers
-        // e.g., "23:260" is valid, but ":260" or "23:" is not
-        if s.contains(':') {
-            for part in s.split(',') {
-                if let Some((line, col)) = part.split_once(':') {
-                    // Both sides must be non-empty numbers
-                    if line.is_empty() || col.is_empty() {
-                        return false;
-                    }
-                    if !line.chars().all(|c| c.is_ascii_digit()) {
-                        return false;
-                    }
-                    if !col.chars().all(|c| c.is_ascii_digit()) {
-                        return false;
-                    }
-                }
+        if Self::is_bare_position_shape(s) {
+            return ArgShape::BarePosition;
+        }
+
+        ArgShape::NotSelector
+    }
+
+    fn is_line_selector_shape(s: &str) -> bool {
+        s.split(',').all(|part| {
+            if part.is_empty() {
+                return false;
             }
-        }
 
-        true
+            if let Some((start, end)) = part.split_once('-') {
+                !start.is_empty()
+                    && !end.is_empty()
+                    && start.chars().all(|c| c.is_ascii_digit())
+                    && end.chars().all(|c| c.is_ascii_digit())
+            } else {
+                part.chars().all(|c| c.is_ascii_digit())
+            }
+        })
+    }
+
+    fn is_bare_position_shape(s: &str) -> bool {
+        s.split(',').all(|part| {
+            let Some((line, column)) = part.split_once(':') else {
+                return false;
+            };
+
+            !line.is_empty()
+                && !column.is_empty()
+                && line.chars().all(|c| c.is_ascii_digit())
+                && column.chars().all(|c| c.is_ascii_digit())
+        })
+    }
+
+    fn is_windowed_position_shape(s: &str) -> bool {
+        s.split(',').all(|part| {
+            let Some((position, window)) = part.split_once('+') else {
+                return false;
+            };
+
+            !window.is_empty()
+                && window.chars().all(|c| c.is_ascii_digit())
+                && Self::is_bare_position_shape(position)
+        })
     }
 
     /// Validate CLI arguments and check for conflicts.
     pub fn validate(&self) -> crate::Result<()> {
-        // Check if we have files
-        let files = self.get_files();
-        if files.is_empty() {
+        if self.legacy_n {
+            return Err(crate::SelError::Message(
+                "Error: '-n' is sed syntax and is not supported by sel.\nUse 'sel 1,3 file.txt' to select individual lines, or 'sel 1-3 file.txt' to select a range.".to_string(),
+            ));
+        }
+
+        if let Some(value) = &self.legacy_c {
+            return Err(crate::SelError::Message(format!(
+                "Error: '-c' is not supported by sel.\nUse '-L {value}' or '--line-context {value}' for line context."
+            )));
+        }
+
+        if self.legacy_char_context.is_some() {
+            return Err(crate::SelError::Message(
+                "Error: '--char-context' is not supported by sel.\nUse a positional selector with an embedded window, such as '20:32+100 file.txt'.".to_string(),
+            ));
+        }
+
+        if self.args.is_empty() {
             return Err(crate::SelError::Message(
                 "No input files specified".to_string(),
             ));
         }
 
-        // Check if -n is used without positional selector or -e
-        if self.char_context.is_some()
-            && self.regex.is_none()
-            && !self
-                .get_selector()
-                .as_ref()
-                .is_some_and(|s| s.contains(':'))
+        if self.regex.is_some() {
+            for arg in &self.args {
+                match Self::classify_arg(arg) {
+                    ArgShape::BarePosition | ArgShape::WindowedPosition => {
+                        return Err(crate::SelError::Message(
+                            "Error: regex mode uses line context only.\nUse '-L N -e PATTERN file.txt' for regex context.".to_string(),
+                        ));
+                    }
+                    ArgShape::LineSelector | ArgShape::NotSelector => {}
+                }
+            }
+
+            return Ok(());
+        }
+
+        let selector = self.get_selector();
+
+        if let Some(selector) = &selector
+            && Self::classify_arg(selector) == ArgShape::BarePosition
+            && self.line_context.is_none()
         {
-            return Err(crate::SelError::CharContextWithoutPosition);
+            let Some((line, column)) = selector.split_once(':') else {
+                unreachable!("bare position shape must contain ':'");
+            };
+            let replacement = format!("{line}-{column}");
+            return Err(crate::SelError::Message(format!(
+                "Error: sel uses '-' for line ranges. Use '{replacement}' to select lines {line} through {column}.\nFor positional selectors, use '{selector}+N' for a character window or '-L N {selector}' for line context."
+            )));
+        }
+
+        let file_start = usize::from(selector.is_some());
+        for arg in &self.args[file_start..] {
+            match Self::classify_arg(arg) {
+                ArgShape::LineSelector | ArgShape::BarePosition | ArgShape::WindowedPosition => {
+                    let first_file = self
+                        .args
+                        .get(file_start)
+                        .map(String::as_str)
+                        .unwrap_or("<file>");
+                    return Err(crate::SelError::Message(format!(
+                        "Error: selector '{arg}' appears after file path '{first_file}'.\nPut the selector before file paths: sel {arg} {first_file}"
+                    )));
+                }
+                ArgShape::NotSelector => {}
+            }
+        }
+
+        if self.get_files().is_empty() {
+            return Err(crate::SelError::Message(
+                "No input files specified".to_string(),
+            ));
         }
 
         Ok(())
@@ -213,6 +275,19 @@ pub enum ColorMode {
     Never,
 }
 
+/// Positional argument shape for early CLI diagnostics.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArgShape {
+    /// Not selector-shaped.
+    NotSelector,
+    /// Line selector such as `42`, `10-20`, or `1,5,10-15`.
+    LineSelector,
+    /// Bare positional selector such as `23:260`.
+    BarePosition,
+    /// Positional selector with a character window such as `23:260+100`.
+    WindowedPosition,
+}
+
 impl ColorMode {
     /// Returns true if coloring should be applied.
     pub fn should_colorize(&self) -> bool {
@@ -242,8 +317,8 @@ mod tests {
 
     #[test]
     fn test_cli_with_context() {
-        let cli = Cli::parse_from(["sel", "-c", "3", "42", "file.txt"]);
-        assert_eq!(cli.context, Some(3));
+        let cli = Cli::parse_from(["sel", "-L", "3", "42", "file.txt"]);
+        assert_eq!(cli.line_context, Some(3));
         assert_eq!(cli.get_selector(), Some("42".to_string()));
         assert_eq!(cli.get_files().len(), 1);
     }
@@ -265,15 +340,20 @@ mod tests {
     }
 
     #[test]
-    fn test_looks_like_selector() {
-        let cli = Cli::parse_from(["sel", "file.txt"]);
-        assert!(cli.looks_like_selector("42"));
-        assert!(cli.looks_like_selector("10-20"));
-        assert!(cli.looks_like_selector("1,5,10-15"));
-        assert!(cli.looks_like_selector("23:260"));
-        assert!(!cli.looks_like_selector("file.txt"));
-        assert!(!cli.looks_like_selector(""));
-        assert!(!cli.looks_like_selector(":260"));
-        assert!(!cli.looks_like_selector("23:"));
+    fn test_classify_arg() {
+        assert_eq!(Cli::classify_arg("42"), ArgShape::LineSelector);
+        assert_eq!(Cli::classify_arg("10-20"), ArgShape::LineSelector);
+        assert_eq!(Cli::classify_arg("1,5,10-15"), ArgShape::LineSelector);
+        assert_eq!(Cli::classify_arg("23:260"), ArgShape::BarePosition);
+        assert_eq!(Cli::classify_arg("15:30,23:260"), ArgShape::BarePosition);
+        assert_eq!(Cli::classify_arg("23:260+100"), ArgShape::WindowedPosition);
+        assert_eq!(
+            Cli::classify_arg("15:30+20,23:260+100"),
+            ArgShape::WindowedPosition
+        );
+        assert_eq!(Cli::classify_arg("file.txt"), ArgShape::NotSelector);
+        assert_eq!(Cli::classify_arg(""), ArgShape::NotSelector);
+        assert_eq!(Cli::classify_arg(":260"), ArgShape::NotSelector);
+        assert_eq!(Cli::classify_arg("23:"), ArgShape::NotSelector);
     }
 }

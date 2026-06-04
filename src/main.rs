@@ -105,14 +105,14 @@ fn process_selector<R: std::io::Read, W: std::io::Write>(
                 _ => specs,
             };
 
-            if let Some(context) = cli.context {
+            if let Some(context) = cli.line_context {
                 process_with_context(reader, formatter, normalized_specs, context)?;
             } else {
                 process_simple(reader, formatter, normalized_specs)?;
             }
         }
         Selector::Positions(positions) => {
-            if cli.context.is_some() || cli.char_context.is_some() {
+            if cli.line_context.is_some() {
                 process_positions_with_context(reader, formatter, positions, cli)?;
             } else {
                 // For positions without context, just output the full lines
@@ -135,18 +135,11 @@ fn process_regex<R: std::io::Read, W: std::io::Write>(
 
     let regex = Regex::new(pattern).map_err(|e| sel::SelError::InvalidRegex(e.to_string()))?;
 
-    // Check if we need character context (fragments with pointers)
-    let use_char_context = cli.char_context.is_some();
-    let char_context = cli.char_context.unwrap_or(0);
-
     // Check if we need line context
-    let use_line_context = cli.context.is_some();
-    let line_context = cli.context.unwrap_or(0);
+    let use_line_context = cli.line_context.is_some();
+    let line_context = cli.line_context.unwrap_or(0);
 
-    if use_char_context {
-        // Process with character context (fragments with pointers)
-        process_regex_char_context(reader, formatter, &regex, char_context, cli)?;
-    } else if use_line_context {
+    if use_line_context {
         // Process with line context
         process_regex_line_context(reader, formatter, &regex, line_context, cli)?;
     } else {
@@ -229,7 +222,7 @@ fn process_regex_char_context<R: std::io::Read, W: std::io::Write>(
     char_context: usize,
     cli: &Cli,
 ) -> sel::Result<()> {
-    let line_context = cli.context.unwrap_or(0);
+    let line_context = cli.line_context.unwrap_or(0);
 
     if line_context > 0 {
         // With line context + char context
@@ -490,8 +483,8 @@ fn process_positions_with_context<R: std::io::Read, W: std::io::Write>(
     use sel::reader::{ContextBuffer, ContextRange, merge_context_ranges};
     use std::collections::{BTreeMap, BTreeSet};
 
-    let char_context = cli.char_context.unwrap_or(0);
-    let line_context = cli.context.unwrap_or(0);
+    let char_context = 0;
+    let line_context = cli.line_context.unwrap_or(0);
 
     // Build a map from line number to positions for O(log n) lookup
     let mut positions_by_line: BTreeMap<usize, Vec<&sel::selector::Position>> = BTreeMap::new();
