@@ -397,6 +397,27 @@ mod tests {
     }
 
     #[test]
+    fn parse_mixed_windowed_and_bare_positions_when_line_context_allows_it() {
+        let sel = Selector::parse("2:5+10,2:8", true).unwrap();
+        assert_eq!(
+            sel,
+            Selector::Positions(vec![
+                Position::with_char_window(2, 5, 10),
+                Position::new(2, 8),
+            ])
+        );
+    }
+
+    #[test]
+    fn reject_mixed_windowed_and_bare_positions_without_line_context() {
+        let err = Selector::parse("2:5+10,2:8", false).unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "Invalid selector: Bare positional selector '2:8' needs -L/--line-context or an embedded window such as 2:8+100"
+        );
+    }
+
+    #[test]
     fn reject_mixed_selector() {
         let result = Selector::parse("1,23:260", true);
         assert!(result.is_err());

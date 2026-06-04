@@ -142,28 +142,47 @@ impl Cli {
     }
 
     fn is_bare_position_shape(s: &str) -> bool {
-        s.split(',').all(|part| {
-            let Some((line, column)) = part.split_once(':') else {
-                return false;
-            };
-
-            !line.is_empty()
-                && !column.is_empty()
-                && line.chars().all(|c| c.is_ascii_digit())
-                && column.chars().all(|c| c.is_ascii_digit())
-        })
+        s.split(',').all(Self::is_bare_position_part_shape)
     }
 
     fn is_windowed_position_shape(s: &str) -> bool {
-        s.split(',').all(|part| {
-            let Some((position, window)) = part.split_once('+') else {
-                return false;
-            };
+        let mut has_windowed_part = false;
 
-            !window.is_empty()
-                && window.chars().all(|c| c.is_ascii_digit())
-                && Self::is_bare_position_shape(position)
-        })
+        let all_position_parts = s.split(',').all(|part| {
+            if Self::is_windowed_position_part_shape(part) {
+                has_windowed_part = true;
+                true
+            } else {
+                Self::is_bare_position_part_shape(part)
+            }
+        });
+
+        all_position_parts && has_windowed_part
+    }
+
+    fn is_bare_position_part_shape(part: &str) -> bool {
+        let Some((line, column)) = part.split_once(':') else {
+            return false;
+        };
+
+        !line.is_empty()
+            && !column.is_empty()
+            && line.chars().all(|c| c.is_ascii_digit())
+            && column.chars().all(|c| c.is_ascii_digit())
+    }
+
+    fn is_windowed_position_part_shape(part: &str) -> bool {
+        let Some((position, window)) = part.split_once('+') else {
+            return false;
+        };
+
+        !window.is_empty()
+            && window.chars().all(|c| c.is_ascii_digit())
+            && Self::is_bare_position_part_shape(position)
+    }
+
+    fn has_bare_position_part(s: &str) -> bool {
+        s.split(',').any(Self::is_bare_position_part_shape)
     }
 
     fn is_selector_like_arg(s: &str) -> bool {
@@ -227,7 +246,11 @@ impl Cli {
         }
 
         if let Some(selector) = &selector
-            && Self::classify_arg(selector) == ArgShape::BarePosition
+            && matches!(
+                Self::classify_arg(selector),
+                ArgShape::BarePosition | ArgShape::WindowedPosition
+            )
+            && Self::has_bare_position_part(selector)
             && self.line_context.is_none()
         {
             if selector.contains(',') {
@@ -378,6 +401,7 @@ mod tests {
             Cli::classify_arg("15:30+20,23:260+100"),
             ArgShape::WindowedPosition
         );
+        assert_eq!(Cli::classify_arg("2:5+10,2:8"), ArgShape::WindowedPosition);
         assert_eq!(Cli::classify_arg("file.txt"), ArgShape::NotSelector);
         assert_eq!(Cli::classify_arg(""), ArgShape::NotSelector);
         assert_eq!(Cli::classify_arg(":260"), ArgShape::NotSelector);
@@ -415,6 +439,25 @@ mod tests {
         );
         assert!(err.contains("-L N 15:30,23:260"), "{err}");
         assert!(!err.contains("15-30"), "{err}");
+    }
+
+    #[test]
+    fn test_mixed_position_list_with_line_context_validates() {
+        let cli = Cli::parse_from(["sel", "-L", "1", "2:5+10,2:8", "file.txt"]);
+        assert_eq!(cli.get_selector(), Some("2:5+10,2:8".to_string()));
+        cli.validate().unwrap();
+    }
+
+    #[test]
+    fn test_mixed_position_list_without_line_context_uses_bare_guidance() {
+        let cli = Cli::parse_from(["sel", "2:5+10,2:8", "file.txt"]);
+        let err = cli.validate().unwrap_err().to_string();
+        assert!(
+            err.contains("Bare positional selectors require line context"),
+            "{err}"
+        );
+        assert!(err.contains("-L N 2:5+10,2:8"), "{err}");
+        assert!(!err.contains("Invalid selector"), "{err}");
     }
 
     #[test]
