@@ -34,11 +34,12 @@ fn run(cli: Cli) -> sel::Result<()> {
     }
 
     // Parse selector if provided (not in regex mode)
+    let allow_bare_position = cli.line_context.is_some();
     let selector = if cli.regex.is_some() {
         sel::selector::Selector::All
     } else {
         match cli.get_selector() {
-            Some(s) => Selector::parse(&s)?,
+            Some(s) => Selector::parse(&s, allow_bare_position)?,
             None => Selector::All,
         }
     };

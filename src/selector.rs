@@ -79,26 +79,30 @@ impl Selector {
     /// ```
     /// use sel::selector::Selector;
     ///
-    /// let sel = Selector::parse("42").unwrap();
-    /// let sel = Selector::parse("10-20").unwrap();
-    /// let sel = Selector::parse("1,5,10-15").unwrap();
-    /// let sel = Selector::parse("23:260").unwrap();
+    /// let sel = Selector::parse("42", false).unwrap();
+    /// let sel = Selector::parse("10-20", false).unwrap();
+    /// let sel = Selector::parse("1,5,10-15", false).unwrap();
+    /// let sel = Selector::parse("23:260", true).unwrap();
     /// ```
-    pub fn parse(s: &str) -> Result<Self> {
+    pub fn parse(s: &str, allow_bare_position: bool) -> Result<Self> {
         if s.is_empty() {
             return Ok(Selector::All);
         }
 
         // Check if any element contains ':' (positional selector)
-        let has_position = s.contains(':');
-
         let parts: Vec<&str> = s.split(',').collect();
+        let has_position = parts.iter().any(|part| part.contains(':'));
+        let has_line_selector = parts.iter().any(|part| !part.contains(':'));
 
         if has_position {
+            if has_line_selector {
+                return Err(SelError::MixedSelectors);
+            }
+
             // All elements must be positional
             let mut positions = Vec::new();
             for part in parts {
-                let pos = Position::parse(part)?;
+                let pos = Position::parse(part, allow_bare_position)?;
                 positions.push(pos);
             }
             Ok(Selector::Positions(positions))
@@ -237,12 +241,28 @@ pub struct Position {
 
     /// Column number in bytes (1-indexed).
     pub column: usize,
+
+    /// Optional embedded character window.
+    pub char_window: Option<usize>,
 }
 
 impl Position {
     /// Create a new position.
     pub fn new(line: usize, column: usize) -> Self {
-        Self { line, column }
+        Self {
+            line,
+            column,
+            char_window: None,
+        }
+    }
+
+    /// Create a new position with an embedded character window.
+    pub fn with_char_window(line: usize, column: usize, window: usize) -> Self {
+        Self {
+            line,
+            column,
+            char_window: Some(window),
+        }
     }
 
     /// Parse a position string.
@@ -250,12 +270,35 @@ impl Position {
     /// # Examples
     /// ```
     /// # use sel::selector::Position;
-    /// let pos = Position::parse("23:260").unwrap();
+    /// let pos = Position::parse("23:260", true).unwrap();
     /// assert_eq!(pos.line, 23);
     /// assert_eq!(pos.column, 260);
     /// ```
-    pub fn parse(s: &str) -> Result<Self> {
-        let (line_str, col_str) = s.split_once(':').ok_or_else(|| {
+    pub fn parse(s: &str, allow_bare: bool) -> Result<Self> {
+        let (position, window) = match s.split_once('+') {
+            Some((position, window)) => {
+                let window = window.parse::<usize>().map_err(|_| {
+                    SelError::InvalidSelector(format!("Invalid character window: '{}'", window))
+                })?;
+                if window == 0 {
+                    return Err(SelError::InvalidSelector(
+                        "Position character window must be >= 1".to_string(),
+                    ));
+                }
+                (position, Some(window))
+            }
+            None => {
+                if !allow_bare {
+                    return Err(SelError::InvalidSelector(format!(
+                        "Bare positional selector '{}' needs -L/--line-context or an embedded window such as {}+100",
+                        s, s
+                    )));
+                }
+                (s, None)
+            }
+        };
+
+        let (line_str, col_str) = position.split_once(':').ok_or_else(|| {
             SelError::InvalidSelector(format!("Invalid position format: '{}'", s))
         })?;
 
@@ -273,7 +316,11 @@ impl Position {
             ));
         }
 
-        Ok(Position { line, column })
+        Ok(Position {
+            line,
+            column,
+            char_window: window,
+        })
     }
 }
 
@@ -283,19 +330,19 @@ mod tests {
 
     #[test]
     fn parse_single_line() {
-        let sel = Selector::parse("42").unwrap();
+        let sel = Selector::parse("42", false).unwrap();
         assert_eq!(sel, Selector::LineNumbers(vec![LineSpec::Single(42)]));
     }
 
     #[test]
     fn parse_range() {
-        let sel = Selector::parse("10-20").unwrap();
+        let sel = Selector::parse("10-20", false).unwrap();
         assert_eq!(sel, Selector::LineNumbers(vec![LineSpec::Range(10, 20)]));
     }
 
     #[test]
     fn parse_multiple_specs() {
-        let sel = Selector::parse("1,5,10-15,20").unwrap();
+        let sel = Selector::parse("1,5,10-15,20", false).unwrap();
         assert_eq!(
             sel,
             Selector::LineNumbers(vec![
@@ -308,14 +355,41 @@ mod tests {
     }
 
     #[test]
-    fn parse_position() {
-        let sel = Selector::parse("23:260").unwrap();
+    fn parse_windowed_position() {
+        let sel = Selector::parse("23:260+100", false).unwrap();
+        assert_eq!(
+            sel,
+            Selector::Positions(vec![Position::with_char_window(23, 260, 100)])
+        );
+    }
+
+    #[test]
+    fn parse_bare_position_when_line_context_allows_it() {
+        let sel = Selector::parse("23:260", true).unwrap();
         assert_eq!(sel, Selector::Positions(vec![Position::new(23, 260)]));
     }
 
     #[test]
+    fn reject_bare_position_without_line_context() {
+        let err = Selector::parse("23:260", false).unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "Invalid selector: Bare positional selector '23:260' needs -L/--line-context or an embedded window such as 23:260+100"
+        );
+    }
+
+    #[test]
+    fn reject_zero_position_window() {
+        let err = Selector::parse("23:260+0", false).unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "Invalid selector: Position character window must be >= 1"
+        );
+    }
+
+    #[test]
     fn parse_multiple_positions() {
-        let sel = Selector::parse("15:30,23:260").unwrap();
+        let sel = Selector::parse("15:30,23:260", true).unwrap();
         assert_eq!(
             sel,
             Selector::Positions(vec![Position::new(15, 30), Position::new(23, 260),])
@@ -324,28 +398,25 @@ mod tests {
 
     #[test]
     fn reject_mixed_selector() {
-        // This test verifies that mixing positional and non-positional is rejected
-        // However, our current implementation checks for ':' globally, so "1,23:260"
-        // would be treated as positional and fail when parsing "1"
-        let result = Selector::parse("1,23:260");
+        let result = Selector::parse("1,23:260", true);
         assert!(result.is_err());
     }
 
     #[test]
     fn parse_empty_selector() {
-        let sel = Selector::parse("").unwrap();
+        let sel = Selector::parse("", false).unwrap();
         assert_eq!(sel, Selector::All);
     }
 
     #[test]
     fn reject_zero_line() {
-        assert!(Selector::parse("0").is_err());
-        assert!(Selector::parse("10-0").is_err());
+        assert!(Selector::parse("0", false).is_err());
+        assert!(Selector::parse("10-0", false).is_err());
     }
 
     #[test]
     fn reject_invalid_range() {
-        assert!(Selector::parse("20-10").is_err());
+        assert!(Selector::parse("20-10", false).is_err());
     }
 
     #[test]
