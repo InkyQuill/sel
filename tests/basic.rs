@@ -108,6 +108,8 @@ fn test_help_flag() {
     assert!(stdout.contains("Select") || stdout.contains("extract"));
     assert!(stdout.contains("--line-context"));
     assert!(!stdout.contains("--char-context"));
+    assert!(!stdout.contains("-c,"));
+    assert!(!stdout.contains("-n,"));
 }
 
 #[test]

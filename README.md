@@ -51,12 +51,13 @@ cargo install sel
 ## Usage
 
 ```
-sel [OPTIONS] [selector] <file>
+sel [OPTIONS] [selector] <file>...
 sel [OPTIONS] -e <pattern> <file>...
 
 Arguments:
-  [selector]  Optional line number, range (M-N), list (N,M-N,P), position (L:C), or
-              position with character window (L:C+W). Omit it to read the whole file.
+  [selector]  Optional line number, range (M-N), list (N,M-N,P), bare position
+              (L:C) with -L/--line-context, or position with character window
+              (L:C+W). Omit it to read the whole file.
 
 Options:
   -L, --line-context <N>      Show N lines of context before and after matches
