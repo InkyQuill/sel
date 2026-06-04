@@ -20,7 +20,7 @@ fn bench_selector_parsing(c: &mut Criterion) {
 
     for (name, selector) in cases {
         group.bench_with_input(BenchmarkId::from_parameter(name), selector, |b, s| {
-            b.iter(|| Selector::parse(black_box(s)))
+            b.iter(|| Selector::parse(black_box(s), false))
         });
     }
 
@@ -120,11 +120,12 @@ fn bench_large_file_processing(c: &mut Criterion) {
 
     group.bench_function("parse_10000_line_selector", |b| {
         let selector_str = "1-100,200-300,500-600,1000-2000,5000-6000,8000-9000";
-        b.iter(|| Selector::parse(black_box(selector_str)))
+        b.iter(|| Selector::parse(black_box(selector_str), false))
     });
 
     group.bench_function("normalize_complex_selector", |b| {
-        let selector = Selector::parse("1-100,50-150,200-300,250-350,1000-2000").unwrap();
+        let selector =
+            Selector::parse("1-100,50-150,200-300,250-350,1000-2000", false).unwrap();
         b.iter(|| black_box(&selector).normalize())
     });
 
