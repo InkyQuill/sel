@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0](https://github.com/InkyQuill/sel/compare/v0.2.2...v0.3.0) (2026-12-14)
+
+
+### ⚠ BREAKING CHANGES
+
+* **cli:** Positional columns and fragment context default to Unicode graphemes. Pass -B or --bytes to preserve byte offsets and accept invalid UTF-8.
+
+### Added
+
+* **cli:** use Unicode grapheme columns by default ([3a7a74a](https://github.com/InkyQuill/sel/commit/3a7a74a274fc1bdf87c8c21dce007e2452f8a26f))
+
+
+### Fixed
+
+* **cli:** count visible graphemes in styled fragments ([cea6a4a](https://github.com/InkyQuill/sel/commit/cea6a4afd171944a51962f968cc299ce0575771a))
+* **cli:** handle OSC 8 in grapheme windows ([4ee2c87](https://github.com/InkyQuill/sel/commit/4ee2c8763566eb68bc67c893a1aaeedd3a550ee8))
+* **cli:** ignore input ANSI styles in caret width ([ff44a47](https://github.com/InkyQuill/sel/commit/ff44a47ba233e7adf67d3d1bd76a7b0c62013cd8))
+* **release:** align tag validation and verify publish status ([8eefbc9](https://github.com/InkyQuill/sel/commit/8eefbc9f8b89df26a152dc084df8959e153063d3))
+
 ## [0.2.2] — 2026-05-10
 
 ### Fixed
