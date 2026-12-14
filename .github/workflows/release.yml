@@ -181,7 +181,11 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ needs.plan.outputs.tag }}
+      PRERELEASE: ${{ needs.plan.outputs.prerelease }}
     steps:
+      - name: Repair the status of an existing prerelease
+        if: contains(needs.plan.outputs.tag, '-') && needs.plan.outputs.prerelease == 'false'
+        run: gh release edit "$TAG" --prerelease --repo "$GITHUB_REPOSITORY"
       - uses: actions/download-artifact@v5
         with:
           name: dist-plan
@@ -204,9 +208,6 @@ jobs:
           done < expected-assets
           test -s "${assets[0]}"
           gh release upload "$TAG" "${assets[@]}" --clobber --repo "$GITHUB_REPOSITORY"
-          if [[ "$TAG" == *-* ]]; then
-            gh release edit "$TAG" --prerelease --repo "$GITHUB_REPOSITORY"
-          fi
 
   publish-crates-io:
     needs: [plan, upload-release-assets]

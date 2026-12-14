@@ -159,6 +159,9 @@ Keep PRs focused. Prefer smaller diffs with clear intent.
    maintainer decision. Review the changelog's Added, Fixed and Changed sections
    and wait for CI before merging the release PR.
 3. After merge, Release Please creates the `vX.Y.Z` tag and GitHub Release.
+   To request a prerelease, use a commit footer such as `Release-As: 0.3.0-rc.1`.
+   The workflow sets the prerelease flag in the creation request, so it is
+   already set while builds run and stays set if distribution fails.
    It passes the tag and commit to the [Release workflow](.github/workflows/release.yml).
    cargo-dist builds the binaries, installers and checksums from that commit.
 4. The Release workflow uploads the artifacts to the existing GitHub Release,
@@ -182,9 +185,24 @@ run **Release → Run workflow** on `main` with the existing release tag.
 The workflow builds the tagged commit, replaces release assets by name and
 skips crates.io publishing when that exact version is already present. The
 GitHub Release can be visible while builds are still in progress.
+If an older prerelease tag has a release that was incorrectly marked stable,
+the workflow repairs its status before uploading assets.
 
 If the tag and release are still missing, re-run **Release Please** from a
 push to `main` so it can process the merged release PR.
+
+### Test release creation locally
+
+Download the pinned bundle at `RELEASE_PLEASE_BUNDLE` in
+[Release Please](.github/workflows/release-please.yml), then run the same
+mock GitHub API test as CI from the repository root:
+
+```sh
+RELEASE_PLEASE_ACTION=/path/to/release-please.cjs node --test .github/scripts/create-release.test.cjs
+```
+
+The test uses a fake token and records the creation payload for stable and
+prerelease tags.
 
 ## Reporting bugs / requesting features
 
