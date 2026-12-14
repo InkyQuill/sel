@@ -172,6 +172,58 @@ fn sgr_inside_a_grapheme_does_not_split_regex_context() {
 }
 
 #[test]
+fn osc8_windows_count_only_visible_graphemes() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("link.txt");
+    for terminator in ["\x1b\\", "\x07"] {
+        let line =
+            format!("é\x1b]8;id=link;https://example.org{terminator}A\x1b]8;;{terminator}\n");
+        let longer_line = format!("X{line}");
+        let full = format!("{line} ^\n");
+        for (input, context, position, expected) in [
+            (line.as_str(), "40", "1:2", full.as_str()),
+            (line.as_str(), "1", "1:2", full.as_str()),
+            (longer_line.as_str(), "1", "1:3", "éA\n ^\n"),
+            (line.as_str(), "0", "1:2", "A\n^\n"),
+        ] {
+            std::fs::write(&path, input).unwrap();
+            let args = ["--color=never", "-l", "-n", context];
+            assert_eq!(
+                stdout(run(
+                    &[args.as_slice(), &[position]].concat(),
+                    Some(&path),
+                    b""
+                )),
+                expected,
+                "file position {position}, context {context}, terminator {terminator:?}"
+            );
+            assert_eq!(
+                stdout(run(
+                    &[args.as_slice(), &["-e", "A"]].concat(),
+                    None,
+                    input.as_bytes()
+                )),
+                expected,
+                "stdin regex, context {context}, terminator {terminator:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn osc8_and_sgr_keep_the_regex_highlight_on_visible_text() {
+    let input = "é\x1b]8;;https://example.org\x1b\\\x1b[31mA\x1b[0m\x1b]8;;\x07\n";
+    assert_eq!(
+        stdout(run(
+            &["--color=always", "-l", "-n", "40", "-e", "A"],
+            None,
+            input.as_bytes()
+        )),
+        "é\x1b]8;;https://example.org\x1b\\\x1b[31m\x1b[7mA\x1b[0m\x1b[0m\x1b]8;;\x07\n \x1b[32m^\x1b[0m\n"
+    );
+}
+
+#[test]
 fn invalid_utf8_reports_input_and_line_and_bytes_mode_accepts_it() {
     let output = run(&["-l", "-e", "never matches"], None, b"ok\n\xff\n");
     assert!(!output.status.success());

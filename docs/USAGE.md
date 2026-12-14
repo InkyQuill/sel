@@ -69,6 +69,10 @@ its start. The caret accounts for filename and line number prefixes, wide
 characters, and tabs at eight-column stops. Color added by `sel` takes no
 display space.
 
+Input SGR styles and complete OSC 8 hyperlinks (terminated by ST or BEL)
+take no grapheme or display columns. A full window preserves these sequences.
+A clipped window displays the visible text without them.
+
 For a file whose first line is `éABC`, this selects `A` with one grapheme
 of context on each side.
 
