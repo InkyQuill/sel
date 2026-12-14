@@ -53,8 +53,8 @@ manually into `%USERPROFILE%\.claude\skills\`.
 
 ## What the skill does
 
-The skill covers line selection and stdin, regex search with context, byte
-positions and saving output. It includes `-l` recipes for callers that expect
+The skill covers line selection and stdin, regex search with context, Unicode
+positions, legacy byte mode and saving output. It includes `-l` recipes for callers that expect
 lines without numbering and explains when filename prefixes appear.
 
 See [the skill](prefer-sel-over-sed/SKILL.md) for self-contained examples and

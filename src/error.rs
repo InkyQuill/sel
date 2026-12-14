@@ -27,6 +27,10 @@ pub enum SelError {
     #[error("--char-context requires --regex or a positional selector")]
     CharContextWithoutTarget,
 
+    /// Invalid UTF-8 encountered in the CLI's Unicode mode.
+    #[error("{path}:{line}: invalid UTF-8 (use -B or --bytes for byte mode)")]
+    InvalidUtf8 { path: String, line: u64 },
+
     /// I/O error with the offending path.
     #[error("{path}: {source}")]
     Io {

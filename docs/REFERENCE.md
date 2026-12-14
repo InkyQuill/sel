@@ -80,7 +80,7 @@ The subset is one of:
 |---|---|---|
 | **All** | bare file, no selector | `sel file.txt` |
 | **Line numbers** | digits, commas, hyphens | `sel 1,5,10-20 file.txt` |
-| **Positions** | `L:C` (1-based line and byte column) | `sel -n 10 23:260 file.txt` |
+| **Positions** | `L:C` (1-based line and grapheme column by default) | `sel -n 10 23:260 file.txt` |
 | **Regex** | `-e PATTERN` | `sel -e TODO src/*.rs` |
 | **Invert regex** | `-v -e PATTERN` | `sel -v -e '^\s*#' cfg.ini` |
 
@@ -220,8 +220,9 @@ merges into `[1-3, 10-20]`:
 
 Input files are not guaranteed to be valid UTF-8. `Source` yields
 `Line { no, bytes: Vec<u8> }`. The regex crate's `bytes::Regex` matches
-against `&[u8]` directly; formatting uses `String::from_utf8_lossy` to
-surface malformed UTF-8 as U+FFFD without crashing.
+against `&[u8]` directly. The CLI validates UTF-8 as it reads lines in
+the default mode. With `-B`, formatting uses `String::from_utf8_lossy`
+to surface malformed UTF-8 as U+FFFD.
 
 This matters for grepping binary-ish logs, Windows UTF-16 accidentally
 piped in, or files with shift-JIS regions.
@@ -417,8 +418,8 @@ parser picks one variant based on whether the string contains `:`.
 
 - **Ranges are inclusive** (`10-20` selects lines 10..=20).
 - **Line numbers are 1-indexed**. `0` is rejected.
-- **Column numbers are 1-indexed** and measured in **bytes** (important for
-  multi-byte UTF-8).
+- **Column numbers are 1-indexed** and measured in **extended Unicode
+  grapheme clusters** by default. Use `-B` (`--bytes`) for byte columns.
 - **Reversed ranges** (`20-10`) are rejected.
 - **Duplicates** are removed; adjacent/overlapping ranges are merged via
   `Selector::normalize()`.
@@ -449,7 +450,7 @@ because they contain letters or dots.
 | `1-5,10-15` | `1-5, 10-15` (no merge) |
 
 Positions are sorted and deduplicated. The matcher uses the lowest requested
-column on each selected line. See the [CLI examples](USAGE.md#read-a-byte-position)
+column on each selected line. See the [CLI examples](USAGE.md#read-a-position)
 for full-line and fragment output.
 
 ---
@@ -575,11 +576,18 @@ bottom cover prefix, marker, and span painting.
 ### 10.3 `FragmentFormatter`
 
 With no `-n`, a position emits its whole line through `PlainFormatter`.
-With `-n N`, the target is the requested byte column or the first regex span's
-start. The formatter clamps the target to the line and emits it with up to N
-bytes on either side. The caret offset includes the prefix and counts bytes
-within the window. Slicing through a UTF-8 character can produce replacement
-characters.
+With `-n N`, the CLI uses the requested grapheme column or maps the first
+regex span’s byte offset to its containing grapheme. It clamps the target to
+the line and includes up to N graphemes on each side. Highlight boundaries
+expand to whole graphemes and clip to the window. Caret alignment uses the
+display width of the prefix and visible text, with eight-column tab stops.
+Complete ANSI style sequences (SGR) occupy zero columns for positions, context
+and caret alignment. A window that covers the whole visible line preserves
+input SGR sequences. A cropped window omits them so a style cannot carry over
+to the caret or subsequent output.
+
+In `-B` mode, `FragmentFormatter` uses byte columns, byte windows and byte
+caret offsets. Slicing through UTF-8 can produce replacement characters.
 
 Given `abcdef` as line 1 in `input.txt`,
 `sel --color never -n 2 1:5 input.txt` emits:
@@ -1055,9 +1063,9 @@ for the current workflow. Git commits record development work, and
 
 ### 19.3 UTF-8 pitfalls
 
-- **Column numbers are byte positions.** A line with multi-byte UTF-8
-  before the target column will not align with character counts from a
-  text editor. Convert ahead of time if needed.
+- **Column numbers count graphemes by default.** Use `-B` when coordinates
+  come from a tool that reports byte positions or when the input contains
+  invalid UTF-8.
 - **Terminal rendering** depends on the user's terminal; `sel` emits raw
   ANSI and line contents. Control bytes in input will be passed through
   verbatim.

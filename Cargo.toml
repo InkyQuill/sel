@@ -23,6 +23,9 @@ regex = "1.11"
 # Better error handling
 thiserror = "2.0"
 
+unicode-segmentation = "1.12"
+unicode-width = "0.2"
+
 [dev-dependencies]
 # Property-based testing
 proptest = "1.5"

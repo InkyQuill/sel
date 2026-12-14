@@ -21,8 +21,10 @@ printf 'INFO start\nERROR disk\nINFO stop\n' | sel --color never 2-3
 ```
 
 Use `2` for one line, `2-3` for an inclusive range, or `1,3-4` for a list.
-A position `L:C` uses a 1-based line and a 1-based byte column. Positions
-require a seekable file. Add `-n N` to print a byte window and caret.
+A position `L:C` uses 1-based line and Unicode grapheme columns. Positions
+require a seekable file. Add `-n N` to show N graphemes on each side of the
+target and a caret. Add `-B` (`--bytes`) to existing scripts that use byte
+offsets or depend on the old byte window.
 For lines or regex matches, pass `-` or omit the input path to read stdin.
 
 ## Documentation

@@ -52,37 +52,53 @@ sel --color never -c 1 -e ERROR app.log
 `-c N` includes up to N lines on each side of a match and merges overlapping
 windows. Plain output marks matches with `> ` when `-c N` is greater than zero.
 
-## Read a byte position
+## Read a position
 
-`L:C` means 1-based line L and 1-based byte column C. A comma-separated list
-can contain multiple positions, such as `1:3,2:4`. Keep line/range lists and
-position lists in separate selectors. For multiple positions on the same
-line, the lowest column is used.
+`L:C` uses 1-based line and column numbers in a seekable file. By default,
+each extended Unicode grapheme cluster occupies one column in the selector.
+A letter with combining marks or a joined emoji counts as one grapheme.
+A comma-separated list can contain multiple positions, such as `1:3,2:4`.
+Keep line/range lists and position lists in separate selectors. For multiple
+positions on the same line, the lowest column is used.
 
-In `éABC`, `é` occupies bytes 1 and 2, so `A` is at byte column 3.
-By default the position selects its full line.
+Without `-n`, a position selects its full line. Add `-n N` (`--char-context N`)
+to show up to N graphemes on either side of the target. For a regex, the target
+is the grapheme at the start of the first match on the line. A column beyond
+a nonempty line points to the last grapheme. An empty line gets a caret at
+its start. The caret accounts for filename and line number prefixes, wide
+characters, and tabs at eight-column stops. Color added by `sel` takes no
+display space.
+
+For a file whose first line is `éABC`, this selects `A` with one grapheme
+of context on each side.
 
 ```bash
-sel --color never 1:3 utf8.txt
+sel --color never -l -n 1 1:2 utf8.txt
 ```
 
 ```text
-   1: éABC
+éAB
+ ^
 ```
 
-Add `-n N` (`--char-context N`) for a fragment with up to N **bytes** on each
-side of the target byte. With regex, the target is the start of the first match
-on the line. A fragment boundary can split a UTF-8 character, and the caret
-offset counts bytes, so it can differ from the terminal's display column.
+### Migrate byte-based commands
+
+Add `-B` (`--bytes`) to existing commands that use byte columns or byte
+context. In `éABC`, `A` starts at byte 3.
 
 ```bash
-sel --color never -n 0 1:3 utf8.txt
+sel --color never -B -n 0 1:3 utf8.txt
 ```
 
 ```text
    1: A
       ^
 ```
+
+Byte mode can split a UTF-8 character, and the caret counts bytes in the
+window and prefix. The default mode reports invalid UTF-8 with the input
+path and line number. Use `-B` to process such input as before, with
+replacement characters for invalid bytes in the output.
 
 ## Read stdin
 
@@ -134,7 +150,8 @@ Without `-o`, output goes to stdout. Use `-o -` to specify stdout explicitly.
 | Option | Meaning |
 |--------|---------|
 | `-c`, `--context N` | Include N lines before and after each match |
-| `-n`, `--char-context N` | Print a byte window and caret for a position or regex |
+| `-n`, `--char-context N` | Print a grapheme window and caret for a position or regex |
+| `-B`, `--bytes` | Use legacy byte columns, context and caret offsets |
 | `-l`, `--no-line-numbers` | Omit line numbers |
 | `-e`, `--regex PATTERN` | Search by regex and treat all positional arguments as input paths |
 | `-v`, `--invert-match` | Emit lines that do not match the regex |

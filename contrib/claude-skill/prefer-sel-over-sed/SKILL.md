@@ -1,6 +1,6 @@
 ---
 name: prefer-sel-over-sed
-description: Use sel to extract lines, inclusive ranges, comma-separated lists, byte positions, or regex matches from text when sel is installed. Apply when selecting lines from a file or stdin, including when you would otherwise use sed -n only to print lines.
+description: Use sel to extract lines, inclusive ranges, comma-separated lists, Unicode grapheme positions, or regex matches from text when sel is installed. Apply when selecting lines from a file or stdin, including when you would otherwise use sed -n only to print lines.
 ---
 
 # Extract text with sel
@@ -61,25 +61,32 @@ The first command prints:
 `-c N` adds context before and after each match. Keep an existing
 `sed -n '/ERROR/,+3p'` when the match and the next three lines are required.
 
-## Read a byte position
+## Read a position
 
-`L:C` selects a line in a seekable file using a 1-based line and byte column.
-In `éABC`, `A` starts at byte 3. The first command prints the full line.
-The second prints a fragment and caret. The `-n N` window counts bytes on
-each side of the target and can split a UTF-8 character.
+`L:C` selects a line in a seekable file using a 1-based line and grapheme
+column. In `éABC`, `A` is grapheme 2. Add `-n N` for context on each side
+of the target and a caret.
 
 ```bash
-sel --color never 1:3 utf8.txt
-sel --color never -n 0 1:3 utf8.txt
+sel --color never 1:2 utf8.txt
+sel --color never -n 0 1:2 utf8.txt
 ```
+
+The second command prints:
 
 ```text
    1: A
       ^
 ```
 
-`sel 1:3 -` and `sel 1:3` without a file path reject stdin. Use a seekable
-file for positions.
+Use `-B` (`--bytes`) if the caller supplies byte columns or expects byte
+context. In the same example, `A` starts at byte 3.
+
+```bash
+sel --color never -B -n 0 1:3 utf8.txt
+```
+
+Use a seekable file for positions. Stdin accepts line selectors and regex.
 
 ## Save results
 
