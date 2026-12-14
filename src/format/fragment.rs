@@ -10,8 +10,11 @@ use std::sync::LazyLock;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
-static SGR: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\x1B\[[0-9:;]*m").expect("valid ANSI SGR pattern"));
+static TERMINAL_MARKUP: LazyLock<Regex> = LazyLock::new(|| {
+    // OSC 8 parameters and URI end before the next control character.
+    Regex::new(r"\x1B\[[0-9:;]*m|\x1B\]8;[^\x00-\x1F\x7F;]*;[^\x00-\x1F\x7F]*(?:\x1B\\|\x07)")
+        .expect("valid SGR and OSC 8 pattern")
+});
 
 pub struct FragmentFormatter {
     pub opts: FormatOpts,
@@ -62,7 +65,7 @@ impl Formatter for GraphemeFragmentFormatter {
         let text = str::from_utf8(&emit.line.bytes)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
 
-        let (visible, styles) = visible_text(text);
+        let (visible, escapes) = visible_text(text);
         // Include the end offset so windows of any size map directly to byte slices.
         let boundaries: Vec<_> = visible
             .grapheme_indices(true)
@@ -71,10 +74,9 @@ impl Formatter for GraphemeFragmentFormatter {
             .collect();
         let len = boundaries.len() - 1;
         let info = emit.match_info;
-        let span = info
-            .spans
-            .first()
-            .map(|range| visible_offset(range.start, &styles)..visible_offset(range.end, &styles));
+        let span = info.spans.first().map(|range| {
+            visible_offset(range.start, &escapes)..visible_offset(range.end, &escapes)
+        });
         let target = info
             .col
             .map(|col| col.saturating_sub(1))
@@ -91,15 +93,16 @@ impl Formatter for GraphemeFragmentFormatter {
             let end = boundaries.partition_point(|&offset| offset < range.end);
             relative_span(&(boundaries[start]..boundaries[end]), &window)
         });
-        let caret_offset = screen_width(&SGR.replace_all(&prefix, ""), 0);
+        let caret_offset = screen_width(&TERMINAL_MARKUP.replace_all(&prefix, ""), 0);
         let caret_offset = screen_width(&visible[window.start..boundaries[target]], caret_offset);
         let (fragment, highlight) = if window == (0..visible.len()) {
             let highlight = highlight.map(|range| {
-                source_offset(range.start, &styles, true)..source_offset(range.end, &styles, false)
+                source_offset(range.start, &escapes, true)
+                    ..source_offset(range.end, &escapes, false)
             });
             (text, highlight)
         } else {
-            // A clipped window may omit the start or reset of an input style.
+            // A clipped window may omit one end of a style or hyperlink.
             (&visible[window], highlight)
         };
 
@@ -115,41 +118,44 @@ impl Formatter for GraphemeFragmentFormatter {
 }
 
 fn visible_text(text: &str) -> (Cow<'_, str>, Vec<Range<usize>>) {
-    let styles: Vec<_> = if text.contains('\x1b') {
-        SGR.find_iter(text).map(|style| style.range()).collect()
+    let escapes: Vec<_> = if text.contains('\x1b') {
+        TERMINAL_MARKUP
+            .find_iter(text)
+            .map(|matched| matched.range())
+            .collect()
     } else {
         Vec::new()
     };
-    if styles.is_empty() {
-        return (Cow::Borrowed(text), styles);
+    if escapes.is_empty() {
+        return (Cow::Borrowed(text), escapes);
     }
 
     let mut visible = String::new();
     let mut start = 0;
-    for style in &styles {
-        visible.push_str(&text[start..style.start]);
-        start = style.end;
+    for escape in &escapes {
+        visible.push_str(&text[start..escape.start]);
+        start = escape.end;
     }
     visible.push_str(&text[start..]);
-    (Cow::Owned(visible), styles)
+    (Cow::Owned(visible), escapes)
 }
 
-fn visible_offset(offset: usize, styles: &[Range<usize>]) -> usize {
-    let removed: usize = styles
+fn visible_offset(offset: usize, escapes: &[Range<usize>]) -> usize {
+    let removed: usize = escapes
         .iter()
-        .take_while(|style| style.start < offset)
-        .map(|style| style.end.min(offset) - style.start)
+        .take_while(|escape| escape.start < offset)
+        .map(|escape| escape.end.min(offset) - escape.start)
         .sum();
     offset - removed
 }
 
-fn source_offset(mut offset: usize, styles: &[Range<usize>], after_style: bool) -> usize {
-    for style in styles {
-        // At a highlight boundary, leave adjacent styles outside the highlight.
-        if style.start > offset || (style.start == offset && !after_style) {
+fn source_offset(mut offset: usize, escapes: &[Range<usize>], after_escape: bool) -> usize {
+    for escape in escapes {
+        // Keep adjacent escape sequences outside the highlight.
+        if escape.start > offset || (escape.start == offset && !after_escape) {
             break;
         }
-        offset += style.len();
+        offset += escape.len();
     }
     offset
 }
