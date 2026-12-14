@@ -1,0 +1,56 @@
+name: Release Please
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-please-main
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    outputs:
+      tag: ${{ steps.release.outputs.tag_name }}
+      sha: ${{ steps.release.outputs.sha }}
+      created: ${{ steps.release.outputs.release_created }}
+    steps:
+      - name: Create the tag and GitHub Release after merge
+        id: release
+        uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a # v5.0.2
+        with:
+          target-branch: main
+          skip-github-pull-request: true
+      - name: Verify the release PR token is configured
+        env:
+          RELEASE_PR_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.RELEASE_PLZ_TOKEN }}
+        run: |
+          if [[ -z "$RELEASE_PR_TOKEN" ]]; then
+            echo "::error::Configure RELEASE_PLEASE_TOKEN to run CI automatically on release PRs."
+            exit 1
+          fi
+      - name: Maintain the release PR
+        uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a # v5.0.2
+        with:
+          target-branch: main
+          skip-github-release: true
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.RELEASE_PLZ_TOKEN }}
+
+  distribute:
+    needs: release
+    if: always() && !cancelled() && needs.release.outputs.created == 'true'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.release.outputs.tag }}
+      sha: ${{ needs.release.outputs.sha }}
+    secrets:
+      CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}

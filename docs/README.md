@@ -10,7 +10,7 @@ Start with the [CLI guide](USAGE.md) to use `sel` or the
 | [STRUCTURED-VIEW.md](STRUCTURED-VIEW.md) | Proposed JSON and CSV highlighting for selected lines |
 | [REFERENCE.md](REFERENCE.md) | Selector grammar, pipeline internals, formatters and Rust embedding |
 | [Claude Code skill](../contrib/claude-skill/README.md) | Install the distributed command recipes |
-| [CHANGELOG.md](../CHANGELOG.md) | Release notes maintained by release-plz |
+| [CHANGELOG.md](../CHANGELOG.md) | Release notes maintained by Release Please |
 | [CONTRIBUTING.md](../CONTRIBUTING.md) | How to build, test, and submit changes |
 | [CODE_OF_CONDUCT.md](../CODE_OF_CONDUCT.md) | Community standards |
 

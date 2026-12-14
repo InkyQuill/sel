@@ -142,42 +142,49 @@ Before opening a PR:
 - [ ] New features come with integration tests under `tests/`.
 - [ ] Rustdoc comments on new public items.
 
-`Cargo.toml` and `CHANGELOG.md` are maintained automatically by
-[release-plz](https://release-plz.ieni.dev/) based on your commit messages.
-You do **not** need to bump the version or edit the `[Unreleased]` section
-manually — just write clear Conventional Commits.
+[Release Please](https://github.com/googleapis/release-please) updates the
+package version and changelog in the release PR. Use Conventional Commits
+in changes destined for `main`.
 
-Keep PRs focused — one change, one PR. Prefer smaller diffs with clear intent
-over sweeping rewrites.
+Keep PRs focused. Prefer smaller diffs with clear intent.
 
 ## Release process (maintainers)
 
-Releases are driven by [release-plz](https://release-plz.ieni.dev/) +
-[cargo-dist](https://opensource.axo.dev/cargo-dist/):
+1. Push or merge Conventional Commits into `main`.
+   [Release Please](.github/workflows/release-please.yml) opens or updates the
+   release PR with the proposed version in `Cargo.toml` and the release manifest,
+   plus the new changelog entry. Docs, CI and tests alone do not open a release PR.
+2. While the package is on `0.x`, breaking changes and `feat:` raise the minor
+   version. `fix:` raises the patch version. Moving to `1.0.0` requires a
+   maintainer decision. Review the changelog's Added, Fixed and Changed sections
+   and wait for CI before merging the release PR.
+3. After merge, Release Please creates the `vX.Y.Z` tag and GitHub Release.
+   It passes the tag and commit to the [Release workflow](.github/workflows/release.yml).
+   cargo-dist builds the binaries, installers and checksums from that commit.
+4. The Release workflow uploads the artifacts to the existing GitHub Release,
+   then publishes `sel-rs` to crates.io for stable releases. Prereleases receive
+   GitHub assets and skip crates.io publishing.
 
-1. After any `feat:` / `fix:` / `perf:` / `refactor:` commit lands on `main`,
-   the [`release-plz.yml`](.github/workflows/release-plz.yml) workflow opens
-   or updates a **release PR** titled something like `chore: release v0.3.0`.
-   The PR bumps `Cargo.toml` and rewrites the `CHANGELOG.md` section for the
-   upcoming version using commit messages since the last tag.
-2. Review the release PR. Edit the CHANGELOG body in the PR if you want to
-   polish it. Merge when you're ready to ship.
-3. Merging the release PR triggers release-plz's `release` job, which pushes
-   the `vX.Y.Z` tag.
-4. The tag push fires [`release.yml`](.github/workflows/release.yml)
-   (cargo-dist), which builds cross-platform binaries, publishes a GitHub
-   Release, and runs `cargo publish` to crates.io.
+### Credentials
 
-### One-time setup
+The release PR uses the `RELEASE_PLEASE_TOKEN` repository secret so GitHub
+automatically runs the usual PR checks. A repository-scoped token needs write
+access to contents, pull requests and issues. During migration, the existing
+`RELEASE_PLZ_TOKEN` can supply the same credentials until
+`RELEASE_PLEASE_TOKEN` is set. GitHub's built-in token creates the release and
+uploads its assets. Stable publishing uses the existing `CARGO_REGISTRY_TOKEN`
+with publish access to `sel-rs`.
 
-The release-plz workflow needs a Personal Access Token (classic, `repo`
-scope) stored as a repo secret named `RELEASE_PLZ_TOKEN`. A token is needed
-(rather than the default `GITHUB_TOKEN`) because GitHub deliberately
-prevents pushes made with `GITHUB_TOKEN` from triggering downstream
-workflows — the release tag would land but cargo-dist would never fire.
+### Retry a release
 
-`CARGO_REGISTRY_TOKEN` is still required by cargo-dist's
-`publish-crates-io` job.
+If the release exists and a downstream job fails, re-run the failed jobs or
+run **Release → Run workflow** on `main` with the existing release tag.
+The workflow builds the tagged commit, replaces release assets by name and
+skips crates.io publishing when that exact version is already present. The
+GitHub Release can be visible while builds are still in progress.
+
+If the tag and release are still missing, re-run **Release Please** from a
+push to `main` so it can process the merged release PR.
 
 ## Reporting bugs / requesting features
 
