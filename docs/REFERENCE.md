@@ -7,8 +7,7 @@
 > [`ARCHITECTURE.md`](ARCHITECTURE.md), and the rustdoc on
 > [docs.rs/sel-rs](https://docs.rs/sel-rs).
 
-- **Package**: `sel`
-- **Version documented**: 0.2.0
+- **Package**: `sel-rs` (CLI and Rust library: `sel`)
 - **Edition**: Rust 2024 (MSRV 1.92)
 - **License**: MIT OR Apache-2.0
 
@@ -81,7 +80,7 @@ The subset is one of:
 |---|---|---|
 | **All** | bare file, no selector | `sel file.txt` |
 | **Line numbers** | digits, commas, hyphens | `sel 1,5,10-20 file.txt` |
-| **Positions** | `line:column` | `sel -n 10 23:260 file.txt` |
+| **Positions** | `L:C` (1-based line and byte column) | `sel -n 10 23:260 file.txt` |
 | **Regex** | `-e PATTERN` | `sel -e TODO src/*.rs` |
 | **Invert regex** | `-v -e PATTERN` | `sel -v -e '^\s*#' cfg.ini` |
 
@@ -426,7 +425,7 @@ parser picks one variant based on whether the string contains `:`.
 
 ### 7.3 What is "selector-ish"?
 
-`Cli::looks_like_selector` (at [`src/cli.rs:140`](../src/cli.rs)) defines a
+`Cli::looks_like_selector` (at [`src/cli.rs`](../src/cli.rs)) defines a
 conservative test so the first positional argument can be either a selector
 or a filename without ambiguity:
 
@@ -449,8 +448,9 @@ because they contain letters or dots.
 | `5,5,5` | `5` |
 | `1-5,10-15` | `1-5, 10-15` (no merge) |
 
-Positions are de-duplicated and sorted, but not merged (each position is
-point-valued).
+Positions are sorted and deduplicated. The matcher uses the lowest requested
+column on each selected line. See the [CLI examples](USAGE.md#read-a-byte-position)
+for full-line and fragment output.
 
 ---
 
@@ -552,10 +552,14 @@ pub struct FormatOpts {
     pub filename: Option<String>,
     pub color: bool,
     pub target_marker: bool, // "> " on Role::Target (context-aware output)
+    pub line_number_width: usize,
 }
 ```
 
-`FormatOpts::prefix(line_no)` produces `filename:line:` in shared style.
+`FormatOpts::prefix(line_no)` appends the enabled parts of the prefix:
+`filename:` followed by a right-aligned line number and `: `. The CLI starts
+with a width of at least four, considering the largest line in the selector
+when available. The formatters widen the field as needed during streaming.
 
 ### 10.2 `PlainFormatter`
 
@@ -570,13 +574,19 @@ bottom cover prefix, marker, and span painting.
 
 ### 10.3 `FragmentFormatter`
 
-Active when `-n N` is present (positional selectors or regex-with-char-
-context). Emits a byte-window `bytes[col-N .. col+N]` plus a caret line
-aligned under the target column:
+With no `-n`, a position emits its whole line through `PlainFormatter`.
+With `-n N`, the target is the requested byte column or the first regex span's
+start. The formatter clamps the target to the line and emits it with up to N
+bytes on either side. The caret offset includes the prefix and counts bytes
+within the window. Slicing through a UTF-8 character can produce replacement
+characters.
 
-```
-4:cdefg
-  ^
+Given `abcdef` as line 1 in `input.txt`,
+`sel --color never -n 2 1:5 input.txt` emits:
+
+```text
+   1: cdef
+        ^
 ```
 
 If color is on and the current hit has regex spans, the span within the
@@ -679,7 +689,10 @@ Error: output file already exists: out.txt (use --force to overwrite)
 | `-o out --force` | `FileSource` | `FileSink` | truncates `out` |
 | `-o -` | `FileSource` | `StdoutSink` | explicit stdout |
 | no file | `StdinSource` | `StdoutSink` | classic pipe |
-| `-` as file | `StdinSource` | `StdoutSink` | same as above |
+| `-` as file | `StdinSource` | `StdoutSink` | explicit stdin |
+
+Both stdin forms reject `L:C` on stderr with a nonzero exit. See
+[stdin examples](USAGE.md#read-stdin).
 
 ---
 
@@ -786,27 +799,12 @@ if the user typed `line:col` against stdin.
 
 ### 13.3 Multi-file handling
 
-`main.rs` iterates over `get_files()`. Each iteration builds a **fresh**
-`App` and runs it through the pipeline:
+[`src/main.rs`](../src/main.rs) creates one shared output sink and iterates
+over input paths. Each input gets its own pipeline with a file or stdin
+source. Output keeps input order, and line numbering restarts for each input.
 
-```rust
-// src/main.rs:19
-fn run(cli: Cli) -> sel::Result<()> {
-    let files = cli.get_files();
-    let show_filename = cli.with_filename || files.len() > 1;
-    for path in &files {
-        if path.as_os_str() == "-" {
-            sel::pipeline::run(cli.into_app_for_stdin(show_filename)?)?;
-        } else {
-            sel::pipeline::run(cli.into_app_for_file(path, show_filename)?)?;
-        }
-    }
-    Ok(())
-}
-```
-
-File prefix auto-activates when `files.len() > 1`, matching `grep`'s
-behaviour. `-H` forces it on.
+The CLI enables the filename prefix for multiple inputs. `-H` also enables
+it for one input. See the [output examples](USAGE.md#format-or-save-output).
 
 ---
 
@@ -1025,17 +1023,11 @@ Tagging `vX.Y.Z` triggers `release.yml`, which is driven by
 2. Publishes a GitHub Release with shell and PowerShell installers.
 3. Runs `cargo publish` to push the new version to crates.io.
 
-The release workflow is manually tweaked to append the `cargo publish`
-step; `allow-dirty = ["ci"]` in `Cargo.toml` lets cargo-dist coexist with
-that manual section.
-
-### 18.3 Maintainer release steps
-
-1. Bump `version` in `Cargo.toml`.
-2. Move `## [Unreleased]` → `## [X.Y.Z] — DATE` in `CHANGELOG.md`.
-3. Commit with `chore: bump to X.Y.Z`.
-4. Tag `vX.Y.Z`, push with `--tags`.
-5. CI takes over.
+[`release-plz.toml`](../release-plz.toml) enables changelog updates and
+[`release-plz.yml`](../.github/workflows/release-plz.yml) maintains a release
+PR on pushes to `main`. See the [maintainer release process](../CONTRIBUTING.md#release-process-maintainers)
+for the current workflow. Git commits record development work, and
+[`CHANGELOG.md`](../CHANGELOG.md) holds the generated release notes.
 
 ---
 
@@ -1203,7 +1195,3 @@ Suggested traversals for different audiences.
    detail.
 3. Section [16](#16-performance-characteristics) for complexity & bench
    methodology.
-
----
-
-*Last regenerated: see the git history of this file.*

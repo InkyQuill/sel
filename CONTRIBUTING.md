@@ -36,6 +36,20 @@ All three of `cargo fmt --check`, `cargo clippy … -D warnings`, and
 `cargo test` must be green on Linux, macOS, and Windows before a PR is merged
 (see [`.github/workflows/ci.yml`](.github/workflows/ci.yml)).
 
+## Checking CLI documentation and skill recipes
+
+Build the current CLI with `cargo build --bin sel`. Put `target/debug` from the
+checkout first on `PATH` and run the [CLI guide examples](docs/USAGE.md) in a
+temporary directory. Compare stdout including prefix and caret spacing, and
+check the nonzero exit and stderr for positional selectors on stdin.
+
+From the checkout, run `./contrib/claude-skill/install.sh --dest DIR`, using a
+temporary directory for `DIR`. Read the installed
+`DIR/prefer-sel-over-sed/SKILL.md` and run its recipes in a fresh scratch
+directory with the same binary. Use self-contained examples in the skill
+because remote installation downloads only its `SKILL.md`. Check relative
+links and section anchors when changing the docs.
+
 ## Project layout
 
 ```

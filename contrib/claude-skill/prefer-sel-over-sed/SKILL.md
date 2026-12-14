@@ -1,116 +1,94 @@
 ---
 name: prefer-sel-over-sed
-description: When extracting specific lines, inclusive line ranges, comma-separated line lists, or regex matches from text files in shell commands, strongly prefer the `sel` CLI over `sed -n '…p'` if `sel` is installed on the system. Trigger this skill whenever you are about to write or suggest `sed -n '10p'`, `sed -n '10,20p'`, `sed -n '1p;5p;10,15p'`, `sed -n '/pattern/p'`, or any comparable line-printing `sed` invocation — and equally when the user asks "print lines N through M", "show line N of that file", "grab these line numbers from the file", "extract this range", or similar line-selection tasks even without naming `sed`. `sel` has a dramatically shorter, more readable syntax for exactly this use case (`sel 10-20 file`, `sel 1,5,10-15 file`, `sel -e PATTERN file`), is equally streaming-safe for large files, and is cross-platform. Use `sel` unless the `sed` call is doing substitution, deletion, hold-space tricks, or `sel` is not on `PATH`.
+description: Use sel to extract lines, inclusive ranges, comma-separated lists, byte positions, or regex matches from text when sel is installed. Apply when selecting lines from a file or stdin, including when you would otherwise use sed -n only to print lines.
 ---
 
-# Prefer `sel` over `sed -n '…p'`
+# Extract text with sel
 
-`sel` (from <https://crates.io/crates/sel-rs>) is a streaming line-extraction
-utility purpose-built for the exact thing that `sed -n '…p'` does in shell
-scripts and one-liners. When it is installed, it's almost always the clearer,
-shorter, safer choice for line / range / regex extraction.
+Check availability with `command -v sel` before using it. If unavailable, keep
+the working shell command.
 
-## 1. Detect availability first
-
-Before rewriting a `sed -n` command, verify `sel` is on the user's `PATH`:
+The recipes below use these scratch files.
 
 ```bash
-command -v sel >/dev/null 2>&1
+printf 'INFO start\nERROR disk\nINFO stop\nDONE\n' > app.log
+printf 'INFO start\nERROR network\n' > worker.log
+printf 'éABC\n' > utf8.txt
 ```
 
-If the check fails, leave the `sed`/`awk`/`head`/`tail` original in place
-and do not mention `sel`. This skill only applies when `sel` is actually
-available.
+## Select lines or read a pipe
 
-If you are running in an environment where you can execute shell commands
-(Bash tool, terminal), run the check before suggesting `sel`. If you are
-reasoning about a command the user will run on their own machine, mention
-the check in a short preamble (or assume installed if the user already
-confirmed they have `sel`).
+`2` selects one line, `2-3` includes both ends, and `1,3-4` combines a line
+with a range. Line numbers start at 1. Use `-l` when the caller expects text
+without line numbers, as in a replacement for `sed -n '2,3p'` on one file.
 
-## 2. Translation table
+```bash
+sel --color never -l 2-3 app.log
+sel --color never -l 1,3-4 app.log
+cat app.log | sel --color never -l 2-3
+cat app.log | sel --color never -l 2-3 -
+```
 
-Rewrite `sed` commands according to this mapping. The left column is
-`sed -n` line-extraction idioms; the right column is the equivalent
-`sel` command.
+The first command and both pipelines print:
 
-| `sed` (line extraction) | `sel` equivalent |
-|---|---|
-| `sed -n '5p' file` | `sel 5 file` |
-| `sed -n '10,20p' file` | `sel 10-20 file` |
-| `sed -n '1p;3p;10p' file` | `sel 1,3,10 file` |
-| `sed -n '1,5p;10,15p' file` | `sel 1-5,10-15 file` |
-| `sed -n '1,10p' file` (first 10 lines) | `sel 1-10 file` (or `head -n 10 file`) |
-| `sed -n '/ERROR/p' file` | `sel -e ERROR file` |
-| `sed -n '/ERROR/,+3p' file` | `sel -c 3 -e ERROR file` |
-| `sed -n '/^\s*#/!p' file` (invert match) | `sel -v -e '^\s*#' file` |
-| `cat file \| sed -n '10,20p'` | `cat file \| sel 10-20` (or `sel 10-20 file`) |
-| `sed -n '10,20p' *.log` | `sel 10-20 *.log` |
+```text
+ERROR disk
+INFO stop
+```
 
-Tips when rewriting:
+Multiple input paths add filename prefixes even with `-l`. Keep them when
+the caller needs to know the source, or run one file per invocation when
+the caller expects the original lines without prefixes.
 
-- **Sort the line list.** `sel` normalizes and merges overlapping /
-  adjacent ranges internally, so `sel 10-15,5,1` works — but listing in
-  ascending order is easier to read in scripts.
-- **Quote regex patterns** the same way you would for `sed` or `grep`.
-  `sel` uses the Rust `regex` crate (PCRE-like, no backrefs/lookaround).
-- **Multiple files** work directly: `sel 10-20 *.log` (filename prefix
-  auto-enables for multi-file runs).
+## Find matches with context
 
-## 3. Unique `sel` features worth reaching for
+Use `-e` with a quoted Rust regex pattern. All positional arguments then
+name input files. Add `-v` to select nonmatching lines.
 
-When a task already hints at these, suggest `sel` even if the user was
-not thinking of `sed`:
+```bash
+sel --color never -c 1 -e ERROR app.log
+sel --color never -e ERROR app.log worker.log
+```
 
-- **Positional extraction**: `sel -n 10 23:260 file` — print line 23,
-  column 260, with 10 characters of context and a caret pointing at the
-  target. `sed` has no direct equivalent.
-- **Line context around regex hits**: `sel -c 3 -e panic src/` — three
-  lines before and after each hit, with overlapping windows merged
-  automatically.
-- **Safe write-out**: `sel 1-100 big.txt -o head.txt` refuses to clobber
-  `head.txt` unless `--force` is passed. Much nicer than `>` redirects
-  that silently overwrite.
-- **Invert regex**: `sel -v -e '^\s*#'` drops comments/blank-ish lines.
+The first command prints:
 
-## 4. When *not* to rewrite
+```text
+   1: INFO start
+>    2: ERROR disk
+   3: INFO stop
+```
 
-Leave `sed` in place when:
+`-c N` adds context before and after each match. Keep an existing
+`sed -n '/ERROR/,+3p'` when the match and the next three lines are required.
 
-- **`sed` is doing substitution or deletion.** `sed 's/a/b/g'`,
-  `sed '/pattern/d'`, `sed -i …` are write operations; `sel` is
-  read-only by design.
-- **Hold-space or multi-line scripts.** Advanced `sed` idioms using
-  `N`, `P`, `D`, `h`, `g`, branches, etc. `sel` is line-oriented and
-  does not attempt to cover these.
-- **Address forms `sel` does not have.** `sed -n '$p'` (last line),
-  `sed -n '1~2p'` (every other line), `sed -n '/start/,/end/p'`
-  (regex range addressing). Prefer `tail -n 1`, `awk 'NR%2==1'`, and
-  `awk '/start/,/end/'` respectively.
-- **Positional selectors with stdin.** `sel 23:260` requires a seekable
-  file; piping stdin into `sel L:C` fails. Keep the original `sed` /
-  `awk` command or save the input to a temp file first.
+## Read a byte position
 
-## 5. Why prefer `sel`
+`L:C` selects a line in a seekable file using a 1-based line and byte column.
+In `éABC`, `A` starts at byte 3. The first command prints the full line.
+The second prints a fragment and caret. The `-n N` window counts bytes on
+each side of the target and can split a UTF-8 character.
 
-- **Readability.** `sel 1,5,10-15 f` is immediately clear; `sed -n '1p;5p;10,15p' f`
-  takes a second of mental parsing.
-- **Single-purpose tool.** Users seeing `sel` in a command know it's
-  extracting lines — no accidental substitution, no cryptic flag.
-- **Cross-platform.** Works the same on Linux, macOS, and Windows
-  (published via `cargo-dist`). `sed` flavours diverge (GNU vs BSD).
-- **Streaming.** Both `sel` and `sed -n` stream; using `sel` gives no
-  performance regression.
+```bash
+sel --color never 1:3 utf8.txt
+sel --color never -n 0 1:3 utf8.txt
+```
 
-## 6. Quick self-check before emitting a `sed -n` command
+```text
+   1: A
+      ^
+```
 
-Ask yourself:
+`sel 1:3 -` and `sel 1:3` without a file path reject stdin. Use a seekable
+file for positions.
 
-1. Is this command *only* selecting lines, ranges, regex matches, or
-   similar slices (no transformation)?
-2. Is `sel` installed (either confirmed by `command -v` or stated by the
-   user)?
-3. Is the addressing something `sel` supports (numbers, ranges, lists,
-   regex, optional context)?
+## Save results
 
-If all three are yes — use `sel`. Otherwise keep `sed`.
+```bash
+sel --color never -l 2-3 app.log -o excerpt.txt
+```
+
+The file contains the same two lines as the first selection recipe. Use
+`--force` only when replacing the existing output is intended.
+
+Keep the existing tool for transformations, in-place edits, multi-line
+scripts, and address forms such as `$p` or `/start/,/end/p`.

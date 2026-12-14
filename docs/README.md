@@ -1,13 +1,15 @@
 # Documentation index
 
-Human-oriented documentation for **sel** (Select Slices from Text Files).
+Start with the [CLI guide](USAGE.md) to use `sel` or the
+[contributor guide](../CONTRIBUTING.md) to work on the project.
 
 | Document | Contents |
 |----------|----------|
 | [USAGE.md](USAGE.md) | Full CLI reference: flags, selector syntax, stdin/files, output, colors |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Short architectural summary: pipeline, typestate, modules |
-| [REFERENCE.md](REFERENCE.md) | Definitive long-form technical reference (design, internals, embedding) |
-| [CHANGELOG.md](../CHANGELOG.md) | Version history (repository root) |
+| [REFERENCE.md](REFERENCE.md) | Selector grammar, pipeline internals, formatters and Rust embedding |
+| [Claude Code skill](../contrib/claude-skill/README.md) | Install the distributed command recipes |
+| [CHANGELOG.md](../CHANGELOG.md) | Release notes maintained by release-plz |
 | [CONTRIBUTING.md](../CONTRIBUTING.md) | How to build, test, and submit changes |
 | [CODE_OF_CONDUCT.md](../CODE_OF_CONDUCT.md) | Community standards |
 

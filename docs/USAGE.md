@@ -1,115 +1,150 @@
 # CLI usage
 
-**sel** extracts fragments from text by line numbers, ranges, comma-separated
-lists, positions (`line:column`), or regex. It streams input line-by-line so
-large files stay practical.
-
-For the exact help text your binary was built with, run:
+Run `sel --help` for the option list available in your binary. The examples below
+use plain output and these inputs in a scratch directory.
 
 ```bash
-sel --help
+printf 'INFO start\nERROR disk\nINFO stop\nDONE\n' > app.log
+printf 'INFO start\nERROR network\n' > worker.log
+printf 'éABC\n' > utf8.txt
 ```
 
-## Modes
+## Select lines
 
-### Line / list / range selectors
-
-When **not** using `-e`, the first positional argument may be a **selector** if
-it matches selector syntax (digits, commas, hyphens, optional colon for
-position). Remaining positionals are input paths. If the first argument does not
-look like a selector, it is treated as a file (and stdin is not implied unless
-you use `-` or omit files per rules below).
-
-Examples:
+The first positional argument can be a selector. A line number starts at 1.
+Ranges include both ends, and lists combine single lines and ranges.
+Give just a file path to print every line. Prefix a name such as `42` with
+`./` to pass it as a file path.
 
 ```bash
-sel 30-35 file.txt
-sel 1,5,10-15,22 file.txt
-sel -c 3 42 file.txt
-sel -n 10 23:260 file.txt
+sel --color never 2 app.log
+sel --color never 2-3 app.log
+sel --color never 1,3-4 app.log
 ```
 
-### Regex mode (`-e`)
+The list prints:
 
-With `-e PATTERN`, the selector is ignored. **All** positional arguments are
-input files. Use `-v` to invert the match (lines that do **not** match).
+```text
+   1: INFO start
+   3: INFO stop
+   4: DONE
+```
+
+Selections are emitted in input order. Overlapping ranges and duplicate line
+numbers select each line once.
+
+## Search with context
+
+With `-e PATTERN`, every positional argument is an input path. Patterns use
+Rust regex syntax. For example, `sel -v -e '^\s*#' app.log` selects lines that
+do not start with optional whitespace followed by `#`.
 
 ```bash
-sel -e 'TODO|FIXME' src/*.rs
-sel -v -e '^\s*#' config.ini
+sel --color never -c 1 -e ERROR app.log
 ```
 
-### Whole file with line numbers
+```text
+   1: INFO start
+>    2: ERROR disk
+   3: INFO stop
+```
 
-If you pass only a file (no selector), **sel** prints the entire file with line
-numbers (similar to `cat -n`).
+`-c N` includes up to N lines on each side of a match and merges overlapping
+windows. Plain output marks matches with `> ` when `-c N` is greater than zero.
+
+## Read a byte position
+
+`L:C` means 1-based line L and 1-based byte column C. A comma-separated list
+can contain multiple positions, such as `1:3,2:4`. Keep line/range lists and
+position lists in separate selectors. For multiple positions on the same
+line, the lowest column is used.
+
+In `éABC`, `é` occupies bytes 1 and 2, so `A` is at byte column 3.
+By default the position selects its full line.
 
 ```bash
-sel file.txt
+sel --color never 1:3 utf8.txt
 ```
 
-## Input sources
+```text
+   1: éABC
+```
 
-- **Explicit paths**: one or more files after the optional selector.
-- **Stdin**: use `-` as a filename, or provide **no** file arguments (stdin is
-  then used). In regex mode, no files means stdin.
-- **Positional selectors (`line:column`)** require a **seekable** file; pairing
-  them with stdin is rejected with a clear error (the implementation cannot
-  jump to arbitrary lines on a pipe).
+Add `-n N` (`--char-context N`) for a fragment with up to N **bytes** on each
+side of the target byte. With regex, the target is the start of the first match
+on the line. A fragment boundary can split a UTF-8 character, and the caret
+offset counts bytes, so it can differ from the terminal's display column.
 
-## Output
+```bash
+sel --color never -n 0 1:3 utf8.txt
+```
 
-- Default: **stdout**.
-- **`-o FILE`**: write to `FILE`. Existing files are **not** overwritten unless
-  you add **`--force`**. Use **`-o -`** to mean stdout explicitly.
-- **`-l` / `--no-line-numbers`**: omit line numbers in the body (filenames may
-  still appear for multi-file runs).
-- **`-H` / `--with-filename`**: always prefix lines with the source path (like
-  `grep -H`); by default the prefix appears only when multiple inputs are
-  processed.
+```text
+   1: A
+      ^
+```
 
-## Context
+## Read stdin
 
-- **`-c N`**: include `N` lines before and after each match. Overlapping context
-  windows are merged.
-- **`-n N`**: character context around a **position** (`L:C`) or around regex
-  matches when applicable.
+With no input path, `sel` reads stdin. The path `-` explicitly selects stdin.
+Both commands print the same numbered line.
 
-## Colors
+```bash
+sel --color never 2 < app.log
+sel --color never 2 - < app.log
+```
 
-**`--color auto|always|never`**
+```text
+   2: ERROR disk
+```
 
-- `auto` (default): color when stdout is a terminal.
-- ANSI highlighting marks matches and structural cues where supported.
+Position selectors require a seekable file. Both `sel 1:3 < utf8.txt` and
+`sel 1:3 - < utf8.txt` exit with an error on stderr.
+
+## Format or save output
+
+Line numbers are padded to at least four columns and followed by `: `.
+Multiple inputs automatically add their path as a prefix. Use `-H` to
+include that prefix for a single input. Use `-l` to omit line numbers.
+
+```bash
+sel --color never -e ERROR app.log worker.log
+```
+
+```text
+app.log:   2: ERROR disk
+worker.log:   2: ERROR network
+```
+
+```bash
+sel --color never -l 2-3 app.log -o excerpt.txt
+cat excerpt.txt
+```
+
+```text
+ERROR disk
+INFO stop
+```
+
+`-o FILE` refuses to replace an existing file unless you pass `--force`.
+Without `-o`, output goes to stdout. Use `-o -` to specify stdout explicitly.
 
 ## Options summary
 
 | Option | Meaning |
 |--------|---------|
-| `-c`, `--context N` | Line context around matches |
-| `-n`, `--char-context N` | Character context (positions / regex) |
-| `-l`, `--no-line-numbers` | Hide line numbers |
-| `-e`, `--regex PATTERN` | Regex mode; all args are files |
-| `-v`, `--invert-match` | With `-e`, emit non-matching lines |
-| `-H`, `--with-filename` | Always print `file:` prefix |
-| `--color WHEN` | `auto`, `always`, or `never` |
-| `-o`, `--output FILE` | Write to file (`-` = stdout) |
+| `-c`, `--context N` | Include N lines before and after each match |
+| `-n`, `--char-context N` | Print a byte window and caret for a position or regex |
+| `-l`, `--no-line-numbers` | Omit line numbers |
+| `-e`, `--regex PATTERN` | Search by regex and treat all positional arguments as input paths |
+| `-v`, `--invert-match` | Emit lines that do not match the regex |
+| `-H`, `--with-filename` | Include the path prefix even for one input |
+| `--color WHEN` | `auto` (default) for terminal output, `always`, or `never` |
+| `-o`, `--output FILE` | Write to a file (`-` means stdout) |
 | `--force` | Allow `-o` to replace an existing file |
-| `-h`, `--help` | Help |
-| `-V`, `--version` | Version |
+| `-h`, `--help` | Show help |
+| `-V`, `--version` | Show version |
 
-## Selector syntax (informal)
-
-- **Line**: positive integer, e.g. `42`.
-- **Range**: `M-N` inclusive.
-- **List**: comma-separated pieces, e.g. `1,5,10-15`.
-- **Position**: `line:column` (1-based line, 1-based column).
-
-Regex patterns use the Rust `regex` crate (PCRE-like features; see upstream
-docs for exact syntax).
-
-## Exit status
-
-Non-zero exits indicate I/O failures, invalid CLI combinations, or other
-reported `SelError` conditions; run with a failing case locally to see the
-message your version prints.
+Nonzero exits indicate failures such as invalid arguments or I/O errors.
+See the [technical reference](REFERENCE.md#7-selector-grammar) for the full
+selector grammar.
