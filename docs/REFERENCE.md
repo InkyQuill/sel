@@ -792,10 +792,10 @@ pub fn into_app_for_file(&self, path, show_filename) -> Result<App<Seek>> {
         _                => stage3.with_expander(Box::new(NoContext)),
     };
 
-    let stage5 = if let Some(n) = self.char_context {
-        stage4.with_formatter(Box::new(FragmentFormatter::new(opts, n)))
-    } else {
-        stage4.with_formatter(Box::new(PlainFormatter::new(opts)))
+    let stage5 = match self.char_context {
+        Some(n) if self.bytes => stage4.with_formatter(Box::new(FragmentFormatter::new(opts, n))),
+        Some(n) => stage4.with_formatter(Box::new(GraphemeFragmentFormatter { opts, context: n })),
+        None => stage4.with_formatter(Box::new(PlainFormatter::new(opts))),
     };
 
     Ok(stage5.with_sink(sink))

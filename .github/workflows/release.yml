@@ -16,7 +16,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing release tag to resume (vX.Y.Z)
+        description: Existing release tag to resume (SemVer without build metadata)
         type: string
         required: true
 
@@ -44,8 +44,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
         run: |
-          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$ ]]; then
-            echo "::error::Expected a version tag, got $TAG"
+          # SemVer without build metadata. Keep in sync with create-release.cjs.
+          version_tag='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-((0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*))?$'
+          if [[ ! "$TAG" =~ $version_tag ]]; then
+            echo "::error::Expected a SemVer tag without build metadata, got $TAG"
             exit 1
           fi
           gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" > "$RUNNER_TEMP/release.json"
@@ -66,6 +68,10 @@ jobs:
           sha=$(git rev-parse HEAD)
           if [[ -n "$EXPECTED_SHA" && "$sha" != "$EXPECTED_SHA" ]]; then
             echo "::error::$TAG points to $sha, expected $EXPECTED_SHA"
+            exit 1
+          fi
+          if [[ ! -f .release-please-manifest.json ]]; then
+            echo "::error::Cannot resume $TAG: the tagged commit has no .release-please-manifest.json. Releases from before the Release Please migration are unsupported."
             exit 1
           fi
           jq -e --arg version "${TAG#v}" '.["."] == $version' .release-please-manifest.json
@@ -211,7 +217,7 @@ jobs:
 
   publish-crates-io:
     needs: [plan, upload-release-assets]
-    if: needs.plan.outputs.prerelease == 'false' && !contains(needs.plan.outputs.tag, '-')
+    if: needs.plan.outputs.tag != '' && !contains(needs.plan.outputs.tag, '-')
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
@@ -239,4 +245,16 @@ jobs:
         if: steps.registry.outputs.published == 'false'
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
-        run: cargo publish --locked
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: |
+          release=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG")
+          prerelease=$(jq -er --arg tag "$TAG" '
+            select(.tag_name == $tag and .draft == false and (.prerelease | type) == "boolean")
+            | .prerelease | tostring
+          ' <<< "$release")
+          if [[ "$prerelease" == true ]]; then
+            echo "Skipping crates.io publication for prerelease $TAG."
+            exit 0
+          fi
+          cargo publish --locked
