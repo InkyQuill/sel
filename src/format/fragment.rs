@@ -2,8 +2,10 @@
 
 use super::{FormatOpts, Formatter, ansi, push_lossy};
 use crate::Emit;
+use regex::Regex;
 use std::io::{self, Write};
 use std::ops::Range;
+use std::sync::LazyLock;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
@@ -106,7 +108,16 @@ fn relative_span(span: &Range<usize>, window: &Range<usize>) -> Range<usize> {
 }
 
 fn screen_width(text: &str, column: usize) -> usize {
-    let mut parts = text.split('\t');
+    static SGR: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"\x1B\[[0-9:;]*m").expect("valid ANSI SGR pattern"));
+
+    // Measure the visible text while preserving input styles in the emitted fragment.
+    let visible = if text.contains('\x1b') {
+        SGR.replace_all(text, "")
+    } else {
+        std::borrow::Cow::Borrowed(text)
+    };
+    let mut parts = visible.split('\t');
     let mut column = column + parts.next().unwrap_or_default().width();
     for part in parts {
         column += 8 - column % 8 + part.width();

@@ -108,6 +108,17 @@ fn regex_highlight_expands_to_grapheme_and_caret_uses_display_columns() {
 }
 
 #[test]
+fn input_ansi_styles_do_not_add_display_columns() {
+    let input = "é\x1b[31mA\x1b[0m\n".as_bytes();
+    let args = ["--color", "never", "-l", "-n", "20", "-e", "A"];
+    assert_eq!(stdout(run(&args, None, input)), "é\x1b[31mA\x1b[0m\n ^\n");
+    assert_eq!(
+        stdout(run(&[&["-B"], args.as_slice()].concat(), None, input)),
+        "é\x1b[31mA\x1b[0m\n       ^\n"
+    );
+}
+
+#[test]
 fn invalid_utf8_reports_input_and_line_and_bytes_mode_accepts_it() {
     let output = run(&["-l", "-e", "never matches"], None, b"ok\n\xff\n");
     assert!(!output.status.success());

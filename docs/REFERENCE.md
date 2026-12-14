@@ -581,6 +581,7 @@ regex span’s byte offset to its containing grapheme. It clamps the target to
 the line and includes up to N graphemes on each side. Highlight boundaries
 expand to whole graphemes and clip to the window. Caret alignment uses the
 display width of the prefix and visible text, with eight-column tab stops.
+Complete ANSI style sequences (SGR) in the displayed text occupy zero columns.
 
 In `-B` mode, `FragmentFormatter` uses byte columns, byte windows and byte
 caret offsets. Slicing through UTF-8 can produce replacement characters.
