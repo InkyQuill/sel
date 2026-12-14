@@ -116,6 +116,59 @@ fn input_ansi_styles_do_not_add_display_columns() {
         stdout(run(&[&["-B"], args.as_slice()].concat(), None, input)),
         "é\x1b[31mA\x1b[0m\n       ^\n"
     );
+    assert_eq!(
+        stdout(run(
+            &["--color=always", "-l", "-n", "20", "-e", "A"],
+            None,
+            input
+        )),
+        "é\x1b[31m\x1b[7mA\x1b[0m\x1b[0m\n \x1b[32m^\x1b[0m\n"
+    );
+}
+
+#[test]
+fn short_windows_count_visible_graphemes_in_styled_input() {
+    let input = "é\x1b[31mA\x1b[0m\n";
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("color.txt");
+    std::fs::write(&path, input).unwrap();
+    assert_eq!(
+        stdout(run(
+            &["--color=never", "-l", "-n", "1", "-e", "A"],
+            None,
+            input.as_bytes()
+        )),
+        input.to_owned() + " ^\n"
+    );
+    assert_eq!(
+        stdout(run(
+            &["--color=never", "-l", "-n", "0", "1:2"],
+            Some(&path),
+            b""
+        )),
+        "A\n^\n"
+    );
+    assert_eq!(
+        stdout(run(
+            &["--color=never", "-l", "-n", "1", "-e", "A"],
+            None,
+            "Xé\x1b[31mA\x1b[0m\n".as_bytes()
+        )),
+        "éA\n ^\n"
+    );
+}
+
+#[test]
+fn sgr_inside_a_grapheme_does_not_split_regex_context() {
+    let input = "Xe\x1b[31m\u{301}\x1b[0mZ\n";
+    assert_eq!(
+        stdout(run(
+            &["--color=always", "-l", "-n", "0", "-e", "\u{301}"],
+            None,
+            input.as_bytes()
+        )),
+        "\x1b[7me\u{301}\x1b[0m\n\x1b[32m^\x1b[0m\n"
+    );
 }
 
 #[test]
