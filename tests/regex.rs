@@ -362,6 +362,7 @@ fn test_byte_regex_highlight_invalid_utf8_does_not_panic() {
             "--color=always",
             "-e",
             "(?-u:.)",
+            "-B",
             file.path().to_str().unwrap(),
         ])
         .output()
@@ -383,6 +384,7 @@ fn test_byte_regex_fragment_highlight_invalid_utf8_does_not_panic() {
             "1",
             "-e",
             "(?-u:.)",
+            "-B",
             file.path().to_str().unwrap(),
         ])
         .output()

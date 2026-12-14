@@ -1,0 +1,83 @@
+name: Release Please
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-please-${{ github.event_name == 'push' && 'main' || github.run_id }}
+  cancel-in-progress: false
+
+env:
+  RELEASE_PLEASE_BUNDLE: https://raw.githubusercontent.com/googleapis/release-please-action/668c1de704f17c706ec89857d41bc761a4835d9a/dist/index.js
+  RELEASE_PLEASE_NODE_VERSION: '24'
+
+jobs:
+  test-release-creation:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.RELEASE_PLEASE_NODE_VERSION }}
+      - name: Test release creation against a fake GitHub API
+        run: |
+          curl --proto '=https' -fsSL "$RELEASE_PLEASE_BUNDLE" -o "$RUNNER_TEMP/release-please.cjs"
+          RELEASE_PLEASE_ACTION="$RUNNER_TEMP/release-please.cjs" node --test .github/scripts/create-release.test.cjs
+
+  release:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      tag: ${{ steps.release.outputs.tag_name }}
+      sha: ${{ steps.release.outputs.sha }}
+      created: ${{ steps.release.outputs.release_created }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.RELEASE_PLEASE_NODE_VERSION }}
+      - name: Download the pinned Release Please action
+        run: curl --proto '=https' -fsSL "$RELEASE_PLEASE_BUNDLE" -o "$RUNNER_TEMP/release-please.cjs"
+      - name: Create the tag and GitHub Release after merge
+        id: release
+        env:
+          INPUT_TOKEN: ${{ github.token }}
+        run: node .github/scripts/create-release.cjs "$RUNNER_TEMP/release-please.cjs"
+      - name: Verify the release PR token is configured
+        env:
+          RELEASE_PR_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.RELEASE_PLZ_TOKEN }}
+        run: |
+          if [[ -z "$RELEASE_PR_TOKEN" ]]; then
+            echo "::error::Configure RELEASE_PLEASE_TOKEN to run CI automatically on release PRs."
+            exit 1
+          fi
+      - name: Maintain the release PR
+        uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a # v5.0.2
+        with:
+          target-branch: main
+          skip-github-release: true
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.RELEASE_PLZ_TOKEN }}
+
+  distribute:
+    needs: release
+    if: always() && !cancelled() && needs.release.outputs.created == 'true'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.release.outputs.tag }}
+      sha: ${{ needs.release.outputs.sha }}
+    secrets:
+      CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}

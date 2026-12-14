@@ -13,7 +13,7 @@ Source → Matcher → Expander → Formatter → Sink
 ```
 
 1. **Source** — `BufReader`-style line iteration (`FileSource`, `StdinSource`).
-2. **Matcher** — Per line, decides if/how the line matches: all lines, explicit line specs, byte/column positions, or regex.
+2. **Matcher** — Per line, decides if/how the line matches: all lines, explicit line specs, line and column positions, or regex.
 3. **Expander** — Turns raw matches into **emits**: optional line context
    (`-c`), deferred until boundaries are known; `drain` flushes at EOF.
 4. **Formatter** — Plain text, fragments with char context (`-n`), ANSI colors.

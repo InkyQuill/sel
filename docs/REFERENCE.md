@@ -7,8 +7,7 @@
 > [`ARCHITECTURE.md`](ARCHITECTURE.md), and the rustdoc on
 > [docs.rs/sel-rs](https://docs.rs/sel-rs).
 
-- **Package**: `sel`
-- **Version documented**: 0.2.0
+- **Package**: `sel-rs` (CLI and Rust library: `sel`)
 - **Edition**: Rust 2024 (MSRV 1.92)
 - **License**: MIT OR Apache-2.0
 
@@ -81,7 +80,7 @@ The subset is one of:
 |---|---|---|
 | **All** | bare file, no selector | `sel file.txt` |
 | **Line numbers** | digits, commas, hyphens | `sel 1,5,10-20 file.txt` |
-| **Positions** | `line:column` | `sel -n 10 23:260 file.txt` |
+| **Positions** | `L:C` (1-based line and grapheme column by default) | `sel -n 10 23:260 file.txt` |
 | **Regex** | `-e PATTERN` | `sel -e TODO src/*.rs` |
 | **Invert regex** | `-v -e PATTERN` | `sel -v -e '^\s*#' cfg.ini` |
 
@@ -221,8 +220,9 @@ merges into `[1-3, 10-20]`:
 
 Input files are not guaranteed to be valid UTF-8. `Source` yields
 `Line { no, bytes: Vec<u8> }`. The regex crate's `bytes::Regex` matches
-against `&[u8]` directly; formatting uses `String::from_utf8_lossy` to
-surface malformed UTF-8 as U+FFFD without crashing.
+against `&[u8]` directly. The CLI validates UTF-8 as it reads lines in
+the default mode. With `-B`, formatting uses `String::from_utf8_lossy`
+to surface malformed UTF-8 as U+FFFD.
 
 This matters for grepping binary-ish logs, Windows UTF-16 accidentally
 piped in, or files with shift-JIS regions.
@@ -418,15 +418,15 @@ parser picks one variant based on whether the string contains `:`.
 
 - **Ranges are inclusive** (`10-20` selects lines 10..=20).
 - **Line numbers are 1-indexed**. `0` is rejected.
-- **Column numbers are 1-indexed** and measured in **bytes** (important for
-  multi-byte UTF-8).
+- **Column numbers are 1-indexed** and measured in **extended Unicode
+  grapheme clusters** by default. Use `-B` (`--bytes`) for byte columns.
 - **Reversed ranges** (`20-10`) are rejected.
 - **Duplicates** are removed; adjacent/overlapping ranges are merged via
   `Selector::normalize()`.
 
 ### 7.3 What is "selector-ish"?
 
-`Cli::looks_like_selector` (at [`src/cli.rs:140`](../src/cli.rs)) defines a
+`Cli::looks_like_selector` (at [`src/cli.rs`](../src/cli.rs)) defines a
 conservative test so the first positional argument can be either a selector
 or a filename without ambiguity:
 
@@ -449,8 +449,9 @@ because they contain letters or dots.
 | `5,5,5` | `5` |
 | `1-5,10-15` | `1-5, 10-15` (no merge) |
 
-Positions are de-duplicated and sorted, but not merged (each position is
-point-valued).
+Positions are sorted and deduplicated. The matcher uses the lowest requested
+column on each selected line. See the [CLI examples](USAGE.md#read-a-position)
+for full-line and fragment output.
 
 ---
 
@@ -552,10 +553,14 @@ pub struct FormatOpts {
     pub filename: Option<String>,
     pub color: bool,
     pub target_marker: bool, // "> " on Role::Target (context-aware output)
+    pub line_number_width: usize,
 }
 ```
 
-`FormatOpts::prefix(line_no)` produces `filename:line:` in shared style.
+`FormatOpts::prefix(line_no)` appends the enabled parts of the prefix:
+`filename:` followed by a right-aligned line number and `: `. The CLI starts
+with a width of at least four, considering the largest line in the selector
+when available. The formatters widen the field as needed during streaming.
 
 ### 10.2 `PlainFormatter`
 
@@ -570,13 +575,26 @@ bottom cover prefix, marker, and span painting.
 
 ### 10.3 `FragmentFormatter`
 
-Active when `-n N` is present (positional selectors or regex-with-char-
-context). Emits a byte-window `bytes[col-N .. col+N]` plus a caret line
-aligned under the target column:
+With no `-n`, a position emits its whole line through `PlainFormatter`.
+With `-n N`, the CLI uses the requested grapheme column or maps the first
+regex span’s byte offset to its containing grapheme. It clamps the target to
+the line and includes up to N graphemes on each side. Highlight boundaries
+expand to whole graphemes and clip to the window. Caret alignment uses the
+display width of the prefix and visible text, with eight-column tab stops.
+Complete ANSI style sequences (SGR) occupy zero columns for positions, context
+and caret alignment. A window that covers the whole visible line preserves
+input SGR sequences. A cropped window omits them so a style cannot carry over
+to the caret or subsequent output.
 
-```
-4:cdefg
-  ^
+In `-B` mode, `FragmentFormatter` uses byte columns, byte windows and byte
+caret offsets. Slicing through UTF-8 can produce replacement characters.
+
+Given `abcdef` as line 1 in `input.txt`,
+`sel --color never -n 2 1:5 input.txt` emits:
+
+```text
+   1: cdef
+        ^
 ```
 
 If color is on and the current hit has regex spans, the span within the
@@ -679,7 +697,10 @@ Error: output file already exists: out.txt (use --force to overwrite)
 | `-o out --force` | `FileSource` | `FileSink` | truncates `out` |
 | `-o -` | `FileSource` | `StdoutSink` | explicit stdout |
 | no file | `StdinSource` | `StdoutSink` | classic pipe |
-| `-` as file | `StdinSource` | `StdoutSink` | same as above |
+| `-` as file | `StdinSource` | `StdoutSink` | explicit stdin |
+
+Both stdin forms reject `L:C` on stderr with a nonzero exit. See
+[stdin examples](USAGE.md#read-stdin).
 
 ---
 
@@ -771,10 +792,10 @@ pub fn into_app_for_file(&self, path, show_filename) -> Result<App<Seek>> {
         _                => stage3.with_expander(Box::new(NoContext)),
     };
 
-    let stage5 = if let Some(n) = self.char_context {
-        stage4.with_formatter(Box::new(FragmentFormatter::new(opts, n)))
-    } else {
-        stage4.with_formatter(Box::new(PlainFormatter::new(opts)))
+    let stage5 = match self.char_context {
+        Some(n) if self.bytes => stage4.with_formatter(Box::new(FragmentFormatter::new(opts, n))),
+        Some(n) => stage4.with_formatter(Box::new(GraphemeFragmentFormatter { opts, context: n })),
+        None => stage4.with_formatter(Box::new(PlainFormatter::new(opts))),
     };
 
     Ok(stage5.with_sink(sink))
@@ -786,27 +807,12 @@ if the user typed `line:col` against stdin.
 
 ### 13.3 Multi-file handling
 
-`main.rs` iterates over `get_files()`. Each iteration builds a **fresh**
-`App` and runs it through the pipeline:
+[`src/main.rs`](../src/main.rs) creates one shared output sink and iterates
+over input paths. Each input gets its own pipeline with a file or stdin
+source. Output keeps input order, and line numbering restarts for each input.
 
-```rust
-// src/main.rs:19
-fn run(cli: Cli) -> sel::Result<()> {
-    let files = cli.get_files();
-    let show_filename = cli.with_filename || files.len() > 1;
-    for path in &files {
-        if path.as_os_str() == "-" {
-            sel::pipeline::run(cli.into_app_for_stdin(show_filename)?)?;
-        } else {
-            sel::pipeline::run(cli.into_app_for_file(path, show_filename)?)?;
-        }
-    }
-    Ok(())
-}
-```
-
-File prefix auto-activates when `files.len() > 1`, matching `grep`'s
-behaviour. `-H` forces it on.
+The CLI enables the filename prefix for multiple inputs. `-H` also enables
+it for one input. See the [output examples](USAGE.md#format-or-save-output).
 
 ---
 
@@ -1014,28 +1020,21 @@ GitHub Actions runs a single matrix job on every push (see
 
 ### 18.2 Release pipeline
 
-Tagging `vX.Y.Z` triggers `release.yml`, which is driven by
-[`cargo-dist`](https://opensource.axo.dev/cargo-dist/). It:
+[Release Please](../.github/workflows/release-please.yml) maintains a release
+PR on pushes to `main`. Merging the PR creates the `vX.Y.Z` tag and GitHub
+Release. The [Release workflow](../.github/workflows/release.yml) receives the
+tag and commit directly and uses [cargo-dist](https://opensource.axo.dev/cargo-dist/)
+to build binaries for the targets declared in `Cargo.toml`:
 
-1. Builds cross-platform binaries for the targets declared in
-   `Cargo.toml` `[workspace.metadata.dist]`:
-   - `aarch64-apple-darwin`, `x86_64-apple-darwin`
-   - `aarch64-unknown-linux-gnu`, `x86_64-unknown-linux-gnu`
-   - `x86_64-pc-windows-msvc`
-2. Publishes a GitHub Release with shell and PowerShell installers.
-3. Runs `cargo publish` to push the new version to crates.io.
+- `aarch64-apple-darwin`, `x86_64-apple-darwin`
+- `aarch64-unknown-linux-gnu`, `x86_64-unknown-linux-gnu`
+- `x86_64-pc-windows-msvc`
 
-The release workflow is manually tweaked to append the `cargo publish`
-step; `allow-dirty = ["ci"]` in `Cargo.toml` lets cargo-dist coexist with
-that manual section.
-
-### 18.3 Maintainer release steps
-
-1. Bump `version` in `Cargo.toml`.
-2. Move `## [Unreleased]` → `## [X.Y.Z] — DATE` in `CHANGELOG.md`.
-3. Commit with `chore: bump to X.Y.Z`.
-4. Tag `vX.Y.Z`, push with `--tags`.
-5. CI takes over.
+It uploads the archives, checksums and shell and PowerShell installers to
+the existing GitHub Release, then publishes stable versions of `sel-rs`
+to crates.io. See the [maintainer release process](../CONTRIBUTING.md#release-process-maintainers)
+for credentials and recovery. [CHANGELOG.md](../CHANGELOG.md) holds the
+release notes.
 
 ---
 
@@ -1063,9 +1062,9 @@ that manual section.
 
 ### 19.3 UTF-8 pitfalls
 
-- **Column numbers are byte positions.** A line with multi-byte UTF-8
-  before the target column will not align with character counts from a
-  text editor. Convert ahead of time if needed.
+- **Column numbers count graphemes by default.** Use `-B` when coordinates
+  come from a tool that reports byte positions or when the input contains
+  invalid UTF-8.
 - **Terminal rendering** depends on the user's terminal; `sel` emits raw
   ANSI and line contents. Control bytes in input will be passed through
   verbatim.
@@ -1074,8 +1073,8 @@ that manual section.
 
 - `!` in a regex may be history-expanded by bash/zsh; quote the pattern:
   `sel -e '!important' notes.txt`.
-- Negative-looking patterns (`-foo`) can confuse `clap`; separate with
-  `--`: `sel -e -- '-foo' logs/*.log`.
+- When a pattern starts with `-`, attach it to `--regex` with `=`:
+  `sel --regex=-foo logs/*.log`.
 
 ---
 
@@ -1203,7 +1202,3 @@ Suggested traversals for different audiences.
    detail.
 3. Section [16](#16-performance-characteristics) for complexity & bench
    methodology.
-
----
-
-*Last regenerated: see the git history of this file.*

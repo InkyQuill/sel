@@ -53,27 +53,12 @@ manually into `%USERPROFILE%\.claude\skills\`.
 
 ## What the skill does
 
-When Claude is about to write a shell command like:
+The skill covers line selection and stdin, regex search with context, Unicode
+positions, legacy byte mode and saving output. It includes `-l` recipes for callers that expect
+lines without numbering and explains when filename prefixes appear.
 
-```bash
-sed -n '10,20p' file
-sed -n '1p;5p;10,15p' file
-sed -n '/ERROR/p' file
-```
-
-…and `sel` is available, the skill nudges Claude to prefer:
-
-```bash
-sel 10-20 file
-sel 1,5,10-15 file
-sel -e ERROR file
-```
-
-It stays out of the way for `sed` calls that do substitution, deletion,
-or hold-space tricks — `sel` is deliberately read-only and line-oriented.
-
-See [`prefer-sel-over-sed/SKILL.md`](prefer-sel-over-sed/SKILL.md) for
-the full translation table and caveats.
+See [the skill](prefer-sel-over-sed/SKILL.md) for self-contained examples and
+the [CLI guide](../../docs/USAGE.md) for the full option list.
 
 ## Requirements
 
