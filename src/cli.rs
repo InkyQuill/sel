@@ -13,13 +13,14 @@ use std::path::PathBuf;
 #[command(
     long_about = "Extract fragments from text files by line numbers, ranges, positions (line:column), or regex patterns.
 
-Positions use 1-based line numbers and 1-based byte columns.
+Positions use 1-based line numbers and Unicode grapheme columns by default.
+Use -B or --bytes for byte columns and byte context.
 
 EXAMPLES:
     sel 30-35 file.txt           Output lines 30-35
     sel 10,15-20,22 file.txt     Output lines 10, 15-20, and 22
     sel -c 3 42 file.txt         Show line 42 with 3 lines of context
-    sel -n 10 23:260 file.txt    Show a byte window around byte column 260 on line 23
+    sel -n 10 23:260 file.txt    Show context around grapheme column 260 on line 23
     sel -e ERROR log.txt         Search for 'ERROR' pattern
     sel file.txt                 Output entire file with line numbers (like cat -n)"
 )]
@@ -28,12 +29,15 @@ pub struct Cli {
     #[arg(short = 'c', long = "context", value_name = "N")]
     pub context: Option<usize>,
 
-    /// Show up to N bytes on each side of the target byte
+    /// Show up to N graphemes on each side of the target (bytes with -B)
     ///
-    /// The target is the 1-based byte column in L:C or the start of the first regex match on the line.
-    /// The window can split a UTF-8 character.
+    /// The target is the 1-based column in L:C or the start of the first regex match on the line.
     #[arg(short = 'n', long = "char-context", value_name = "N")]
     pub char_context: Option<usize>,
+
+    /// Use legacy byte columns, context and caret offsets, and accept invalid UTF-8
+    #[arg(short = 'B', long = "bytes")]
+    pub bytes: bool,
 
     /// Don't output line numbers
     ///
@@ -226,10 +230,11 @@ impl Cli {
 
 use crate::app::{NonSeek, Seek, Stage1};
 use crate::context::{LineContext, NoContext};
-use crate::format::{FormatOpts, FragmentFormatter, PlainFormatter, digits};
+use crate::format::fragment::GraphemeFragmentFormatter;
+use crate::format::{FormatOpts, Formatter, FragmentFormatter, PlainFormatter, digits};
 use crate::matcher::{AllMatcher, LineMatcher, PositionMatcher, RegexMatcher};
 use crate::sink::{FileSink, Sink, StdoutSink};
-use crate::source::{FileSource, Source, StdinSource};
+use crate::source::{FileSource, Source, StdinSource, Utf8Source};
 use crate::{App, LineSpec, Selector};
 
 impl Cli {
@@ -290,6 +295,22 @@ impl Cli {
         }
     }
 
+    fn input_source(&self, source: impl Source + 'static) -> Box<dyn Source> {
+        if self.bytes {
+            Box::new(source)
+        } else {
+            Box::new(Utf8Source(source))
+        }
+    }
+
+    fn formatter(&self, opts: FormatOpts) -> Box<dyn Formatter> {
+        match self.char_context {
+            Some(n) if self.bytes => Box::new(FragmentFormatter::new(opts, n)),
+            Some(n) => Box::new(GraphemeFragmentFormatter { opts, context: n }),
+            None => Box::new(PlainFormatter::new(opts)),
+        }
+    }
+
     /// Build a ready-to-run `App` for a single file.
     ///
     /// Callers iterate over `get_files()` and build one `App` per file.
@@ -318,7 +339,7 @@ impl Cli {
         let opts = self.format_opts(show_filename, filename, color);
 
         // Matcher + seek stage.
-        let stage2 = Stage1::with_seekable_source(Box::new(source));
+        let stage2 = Stage1::with_seekable_source(self.input_source(source));
         let stage3 = if let Some(pat) = &self.regex {
             stage2.with_matcher(Box::new(RegexMatcher::new(pat, self.invert)?))
         } else if let Some(raw) = self.get_selector() {
@@ -343,11 +364,7 @@ impl Cli {
         };
 
         // Formatter.
-        let stage5 = if let Some(n) = self.char_context {
-            stage4.with_formatter(Box::new(FragmentFormatter::new(opts, n)))
-        } else {
-            stage4.with_formatter(Box::new(PlainFormatter::new(opts)))
-        };
+        let stage5 = stage4.with_formatter(self.formatter(opts));
 
         Ok(stage5.with_sink(sink))
     }
@@ -380,7 +397,7 @@ impl Cli {
         let color = self.resolve_color(sink.is_terminal());
         let opts = self.format_opts(show_filename, filename, color);
 
-        let stage2 = Stage1::with_nonseekable_source(Box::new(source));
+        let stage2 = Stage1::with_nonseekable_source(self.input_source(source));
         let stage3 = if let Some(pat) = &self.regex {
             stage2.with_matcher(Box::new(RegexMatcher::new(pat, self.invert)?))
         } else if let Some(raw) = self.get_selector() {
@@ -401,11 +418,7 @@ impl Cli {
             _ => stage3.with_expander(Box::new(NoContext)),
         };
 
-        let stage5 = if let Some(n) = self.char_context {
-            stage4.with_formatter(Box::new(FragmentFormatter::new(opts, n)))
-        } else {
-            stage4.with_formatter(Box::new(PlainFormatter::new(opts)))
-        };
+        let stage5 = stage4.with_formatter(self.formatter(opts));
 
         Ok(stage5.with_sink(sink))
     }

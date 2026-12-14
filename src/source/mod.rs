@@ -23,3 +23,29 @@ pub trait Source {
     /// `false` for stdin.
     fn is_seekable(&self) -> bool;
 }
+
+/// Validate Unicode input before passing each line to the byte-oriented matcher.
+pub(crate) struct Utf8Source<S>(pub S);
+
+impl<S: Source> Source for Utf8Source<S> {
+    fn next_line(&mut self) -> Result<Option<Line>> {
+        let line = self.0.next_line()?;
+        if let Some(line) = &line
+            && str::from_utf8(&line.bytes).is_err()
+        {
+            return Err(crate::SelError::InvalidUtf8 {
+                path: self.label().to_string(),
+                line: line.no,
+            });
+        }
+        Ok(line)
+    }
+
+    fn label(&self) -> &str {
+        self.0.label()
+    }
+
+    fn is_seekable(&self) -> bool {
+        self.0.is_seekable()
+    }
+}
