@@ -1020,22 +1020,21 @@ GitHub Actions runs a single matrix job on every push (see
 
 ### 18.2 Release pipeline
 
-Tagging `vX.Y.Z` triggers `release.yml`, which is driven by
-[`cargo-dist`](https://opensource.axo.dev/cargo-dist/). It:
+[Release Please](../.github/workflows/release-please.yml) maintains a release
+PR on pushes to `main`. Merging the PR creates the `vX.Y.Z` tag and GitHub
+Release. The [Release workflow](../.github/workflows/release.yml) receives the
+tag and commit directly and uses [cargo-dist](https://opensource.axo.dev/cargo-dist/)
+to build binaries for the targets declared in `Cargo.toml`:
 
-1. Builds cross-platform binaries for the targets declared in
-   `Cargo.toml` `[workspace.metadata.dist]`:
-   - `aarch64-apple-darwin`, `x86_64-apple-darwin`
-   - `aarch64-unknown-linux-gnu`, `x86_64-unknown-linux-gnu`
-   - `x86_64-pc-windows-msvc`
-2. Publishes a GitHub Release with shell and PowerShell installers.
-3. Runs `cargo publish` to push the new version to crates.io.
+- `aarch64-apple-darwin`, `x86_64-apple-darwin`
+- `aarch64-unknown-linux-gnu`, `x86_64-unknown-linux-gnu`
+- `x86_64-pc-windows-msvc`
 
-[`release-plz.toml`](../release-plz.toml) enables changelog updates and
-[`release-plz.yml`](../.github/workflows/release-plz.yml) maintains a release
-PR on pushes to `main`. See the [maintainer release process](../CONTRIBUTING.md#release-process-maintainers)
-for the current workflow. Git commits record development work, and
-[`CHANGELOG.md`](../CHANGELOG.md) holds the generated release notes.
+It uploads the archives, checksums and shell and PowerShell installers to
+the existing GitHub Release, then publishes stable versions of `sel-rs`
+to crates.io. See the [maintainer release process](../CONTRIBUTING.md#release-process-maintainers)
+for credentials and recovery. [CHANGELOG.md](../CHANGELOG.md) holds the
+release notes.
 
 ---
 
