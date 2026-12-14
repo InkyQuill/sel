@@ -7,6 +7,7 @@ Start with the [CLI guide](USAGE.md) to use `sel` or the
 |----------|----------|
 | [USAGE.md](USAGE.md) | Full CLI reference: flags, selector syntax, stdin/files, output, colors |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Short architectural summary: pipeline, typestate, modules |
+| [STRUCTURED-VIEW.md](STRUCTURED-VIEW.md) | Proposed JSON and CSV highlighting for selected lines |
 | [REFERENCE.md](REFERENCE.md) | Selector grammar, pipeline internals, formatters and Rust embedding |
 | [Claude Code skill](../contrib/claude-skill/README.md) | Install the distributed command recipes |
 | [CHANGELOG.md](../CHANGELOG.md) | Release notes maintained by release-plz |
