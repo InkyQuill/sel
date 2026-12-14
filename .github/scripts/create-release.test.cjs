@@ -35,7 +35,7 @@ for (const suffix of ['', '-rc.1', '-alpha.1', '-beta.2']) {
       head: { ref: 'release-please--branches--main--components--sel-rs' },
       merge_commit_sha: sha,
       merged_at: '2026-01-01T00:00:00Z',
-      labels: [{ name: 'autorelease: pending' }],
+      labels: [{ name: 'autorelease: pending' }, { name: 'keep' }],
     };
 
     const fakeGitHub = async (url, options) => {
@@ -69,9 +69,14 @@ for (const suffix of ['', '-rc.1', '-alpha.1', '-beta.2']) {
         case `POST /repos/${repo}/issues/12/comments`:
           return Response.json({});
         case `POST /repos/${repo}/issues/12/labels`:
-          pullRequest.labels = [{ name: 'autorelease: tagged' }];
+          for (const name of JSON.parse(options.body).labels) {
+            if (!pullRequest.labels.some(label => label.name === name)) {
+              pullRequest.labels.push({ name });
+            }
+          }
           return Response.json({});
         case `DELETE /repos/${repo}/issues/12/labels/autorelease%3A%20pending`:
+          pullRequest.labels = pullRequest.labels.filter(label => label.name !== 'autorelease: pending');
           return Response.json({});
         default:
           assert.fail(`Unexpected GitHub request: ${route}`);
@@ -93,5 +98,6 @@ for (const suffix of ['', '-rc.1', '-alpha.1', '-beta.2']) {
     await createRelease(process.env.RELEASE_PLEASE_ACTION, fakeGitHub);
     assert.equal(releases.length, 1);
     assert.doesNotMatch(fs.readFileSync(output, 'utf8'), /release_created<</);
+    assert.deepEqual(pullRequest.labels.map(label => label.name).sort(), ['autorelease: tagged', 'keep']);
   });
 }

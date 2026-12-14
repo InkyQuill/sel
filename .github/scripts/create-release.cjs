@@ -1,5 +1,8 @@
 const { resolve } = require('node:path');
 
+// SemVer without build metadata. Keep in sync with release.yml.
+const versionTag = /^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-((0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*))?$/;
+
 async function createRelease(bundle, fetch = globalThis.fetch) {
   const { main } = require(resolve(bundle));
   process.env['INPUT_TARGET-BRANCH'] = 'main';
@@ -11,7 +14,10 @@ async function createRelease(bundle, fetch = globalThis.fetch) {
   await main((url, options) => {
     if (url === releasesEndpoint && options.method === 'POST') {
       const release = JSON.parse(options.body);
-      release.prerelease = release.tag_name.split('+', 1)[0].includes('-');
+      if (!versionTag.test(release.tag_name)) {
+        throw new Error(`Expected a SemVer tag without build metadata, got ${release.tag_name}`);
+      }
+      release.prerelease = release.tag_name.includes('-');
       options = { ...options, body: JSON.stringify(release) };
     }
     return fetch(url, options);

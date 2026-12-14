@@ -185,6 +185,9 @@ run **Release → Run workflow** on `main` with the existing release tag.
 The workflow builds the tagged commit, replaces release assets by name and
 skips crates.io publishing when that exact version is already present. The
 GitHub Release can be visible while builds are still in progress.
+The tagged commit must contain `.release-please-manifest.json` with the
+matching version. Releases from before the Release Please migration cannot
+be retried through this workflow. Release tags use SemVer without build metadata.
 If an older prerelease tag has a release that was incorrectly marked stable,
 the workflow repairs its status before uploading assets.
 

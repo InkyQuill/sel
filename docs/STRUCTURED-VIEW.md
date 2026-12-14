@@ -142,10 +142,12 @@ prefixes and markers outside the content spans and reset the style before
 the newline.
 
 A plain `line:column` selector still matches the same byte position and
-prints the full line, with format highlighting when enabled. The `-n`
-fragment formatter keeps its current byte slicing, match highlighting and
-caret. Leave new syntax colors out of fragment mode in the first version,
-where a crop can split tokens or UTF-8 sequences. Existing input,
+prints the full line, with format highlighting when enabled. By default,
+`-n` crops on grapheme boundaries and preserves UTF-8 sequences. With
+`-B`, context is measured in bytes and a crop can split a UTF-8 sequence.
+Both modes retain their match highlighting and caret. Leave new syntax
+colors out of fragment mode in the first version, where a crop can split
+tokens. Existing input,
 argument, matching and I/O error behavior stays the same.
 
 JSON can be lexed when a line is emitted. CSV needs to observe physical
