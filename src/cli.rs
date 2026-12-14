@@ -41,7 +41,7 @@ pub struct Cli {
     #[arg(short = 'l', long = "no-line-numbers")]
     pub no_line_numbers: bool,
 
-    /// Regular expression pattern (PCRE-like syntax)
+    /// Regular expression pattern (Rust regex syntax)
     ///
     /// With -e, every positional argument is an input path.
     #[arg(short = 'e', long = "regex", value_name = "PATTERN")]

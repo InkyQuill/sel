@@ -115,15 +115,16 @@ fn test_version_flag() {
 
 #[test]
 fn test_help_flag() {
-    let output = Command::new("cargo")
-        .args(["run", "--quiet", "--", "--help"])
-        .output()
-        .expect("Failed to execute sel");
+    for flag in ["--help", "-h"] {
+        let (stdout, stderr, code) = run_sel_result(&[flag]);
 
-    let stdout = String::from_utf8_lossy(&output.stdout);
-
-    assert!(stdout.contains("sel"));
-    assert!(stdout.contains("Select") || stdout.contains("extract"));
+        assert_eq!(code, 0, "sel {flag} failed: {stderr}");
+        assert!(stdout.contains("sel"));
+        assert!(stdout.contains("Select") || stdout.contains("extract"));
+        assert!(stdout.contains("-e, --regex <PATTERN>"));
+        assert!(stdout.contains("Regular expression pattern (Rust regex syntax)"));
+        assert!(!stdout.contains("PCRE-like syntax"));
+    }
 }
 
 #[test]
