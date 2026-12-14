@@ -1066,8 +1066,8 @@ for the current workflow. Git commits record development work, and
 
 - `!` in a regex may be history-expanded by bash/zsh; quote the pattern:
   `sel -e '!important' notes.txt`.
-- Negative-looking patterns (`-foo`) can confuse `clap`; separate with
-  `--`: `sel -e -- '-foo' logs/*.log`.
+- When a pattern starts with `-`, attach it to `--regex` with `=`:
+  `sel --regex=-foo logs/*.log`.
 
 ---
 
