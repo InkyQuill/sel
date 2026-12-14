@@ -13,11 +13,13 @@ use std::path::PathBuf;
 #[command(
     long_about = "Extract fragments from text files by line numbers, ranges, positions (line:column), or regex patterns.
 
+Positions use 1-based line numbers and 1-based byte columns.
+
 EXAMPLES:
     sel 30-35 file.txt           Output lines 30-35
     sel 10,15-20,22 file.txt     Output lines 10, 15-20, and 22
     sel -c 3 42 file.txt         Show line 42 with 3 lines of context
-    sel -n 10 23:260 file.txt    Show position line 23, column 260 with char context
+    sel -n 10 23:260 file.txt    Show a byte window around byte column 260 on line 23
     sel -e ERROR log.txt         Search for 'ERROR' pattern
     sel file.txt                 Output entire file with line numbers (like cat -n)"
 )]
@@ -26,9 +28,10 @@ pub struct Cli {
     #[arg(short = 'c', long = "context", value_name = "N")]
     pub context: Option<usize>,
 
-    /// Show N characters of context around position
+    /// Show up to N bytes on each side of the target byte
     ///
-    /// Only works with positional selectors (L:C) or with -e.
+    /// The target is the 1-based byte column in L:C or the start of the first regex match on the line.
+    /// The window can split a UTF-8 character.
     #[arg(short = 'n', long = "char-context", value_name = "N")]
     pub char_context: Option<usize>,
 
@@ -40,8 +43,7 @@ pub struct Cli {
 
     /// Regular expression pattern (PCRE-like syntax)
     ///
-    /// When using -e, the selector argument is ignored.
-    /// Multiple files can be specified with -e.
+    /// With -e, every positional argument is an input path.
     #[arg(short = 'e', long = "regex", value_name = "PATTERN")]
     pub regex: Option<String>,
 
@@ -69,13 +71,13 @@ pub struct Cli {
     #[arg(long = "force")]
     pub force: bool,
 
-    /// Selector and/or file(s)
+    /// Selector and/or input paths (with -e, input paths only)
     ///
     /// The first positional argument can be:
     /// - A selector (line number, range, position) if it matches selector syntax
     /// - A filename otherwise
     ///
-    /// When using -e, all positional arguments are treated as files.
+    /// With -e, every positional argument is an input path.
     #[arg(value_name = "SELECTOR_OR_FILE")]
     pub args: Vec<String>,
 }
